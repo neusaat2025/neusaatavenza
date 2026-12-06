@@ -90,3 +90,11 @@ PILOT_ACCOUNTS=... PLAYWRIGHT_BASE_URL=http://localhost:3300 PLAYWRIGHT_NO_SERVE
 # Mobile
 cd apps/mobile; flutter analyze; flutter test
 ```
+
+## Production server (first deploy 2026-12-06)
+
+- https://avenza.neusaat.com (web) and https://api.avenza.neusaat.com (API), on the user's Debian 13 server 159.195.67.30 (4 CPU, 8 GB). Cloudflare records are DNS only (the free certificate does not cover api.avenza.*).
+- App in `/opt/apps/avenza` as user `avenza` (SSH key `~/.ssh/avenza_deploy` on the user's PC; GitHub read-only deploy key on the server). Deploy: `scripts/ops/deploy.sh main` there.
+- The server already runs a shared Caddy container (`/opt/infrastructure/caddy`, network `app_net`), so `.env` sets `PROXY_NETWORK=app_net` and the bundled Caddy is not started; the Avenza blocks were appended to that Caddyfile (backup of the original in `~/Caddyfile.before-avenza`).
+- `.env` and `secrets/` exist only on the server (made by make-secrets.sh). `SECRETS_GID` lets the containers read the keys; `BACKUP_DIR=/home/avenza/backups`. SMTP is not set yet, so no emails go out; off-server backups (`BACKUP_REMOTE`) and Firebase are not set up either.
+- Fixed during the first deploy: build heap (4 GB) and one build at a time, the plan seed now runs from `dist/cli`, key permissions for a non-root deploy user, Redis connected before the rate-limit ping, backup scripts read `.env` as KEY=value lines.

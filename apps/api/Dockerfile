@@ -12,7 +12,8 @@ RUN npm ci --no-audit --no-fund
 
 COPY . .
 RUN npx prisma generate --schema=./prisma/schema.prisma
-RUN npm run build
+# The type check and bundle need more than Node's default ~2 GB heap.
+RUN NODE_OPTIONS=--max-old-space-size=4096 npm run build
 
 # ── Stage 2: production ──────────────────────────────────────────────────────
 FROM node:20-alpine AS production

@@ -44,7 +44,9 @@ log "release $RELEASE"
 if grep -q '^APP_RELEASE=' .env; then sed -i "s/^APP_RELEASE=.*/APP_RELEASE=$RELEASE/" .env; else echo "APP_RELEASE=$RELEASE" >> .env; fi
 
 log "building images"
-compose build api web
+# One at a time: both builds need several GB of memory.
+compose build api
+compose build web
 
 log "starting data services"
 compose up -d postgres redis minio

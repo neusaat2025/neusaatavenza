@@ -51,10 +51,17 @@ else
   openssl rsa -in "$SECRETS_DIR/jwt_private.pem" -pubout -out "$SECRETS_DIR/jwt_public.pem" 2>/dev/null
 fi
 # The app runs as uid 1000 (node) inside its container and must read the keys.
-chmod 700 "$SECRETS_DIR"
-chmod 400 "$SECRETS_DIR"/jwt_private.pem
+# When run by root they are handed to that uid. Otherwise they stay with the
+# deploy user and its group can read them; docker-compose.prod.yml adds that
+# group (SECRETS_GID) to the API and worker containers, and nobody else can.
+if [[ "$(id -u)" == 0 ]]; then
+  chown -R 1000:1000 "$SECRETS_DIR"
+  chmod 700 "$SECRETS_DIR"; chmod 400 "$SECRETS_DIR"/jwt_private.pem
+else
+  chmod 750 "$SECRETS_DIR"; chmod 440 "$SECRETS_DIR"/jwt_private.pem
+  if grep -q '^SECRETS_GID=' "$ENV_FILE"; then sed -i "s/^SECRETS_GID=.*/SECRETS_GID=$(id -g)/" "$ENV_FILE"; else echo "SECRETS_GID=$(id -g)" >> "$ENV_FILE"; fi
+fi
 chmod 444 "$SECRETS_DIR"/jwt_public.pem
-if [[ "$(id -u)" == 0 ]]; then chown -R 1000:1000 "$SECRETS_DIR"; fi
 
 left="$(grep -cE '^[A-Z_]+=change_me' "$ENV_FILE" || true)"
 echo "Wrote $ENV_FILE and $SECRETS_DIR/."

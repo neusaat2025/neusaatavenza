@@ -153,6 +153,9 @@ services:
     environment:
       <<: *app-env
       PORT: "4000"
+    # The deploy user's group, which can read ./secrets when make-secrets.sh
+    # was not run as root. 1000 (node's own group) adds nothing.
+    group_add: ["${SECRETS_GID:-1000}"]
     volumes:
       # JWT keys, and the Firebase service account if push is used. Read-only.
       - ./secrets:/run/secrets:ro
@@ -181,6 +184,7 @@ services:
       <<: *app-env
       WORKER_METRICS_PORT: "9091"
     command: ["node", "dist/workers/index.js"]
+    group_add: ["${SECRETS_GID:-1000}"]
     volumes:
       - ./secrets:/run/secrets:ro
       - api_var:/app/var

@@ -60,7 +60,7 @@ fi
 log "applying database migrations"
 compose run --rm --no-deps api node node_modules/prisma/build/index.js migrate deploy
 log "refreshing the plan catalogue"
-compose run --rm --no-deps api node_modules/.bin/tsx prisma/seed-entitlements.ts
+compose run --rm --no-deps api node dist/cli/seed-entitlements.js
 
 log "restarting the app"
 compose up -d --remove-orphans "${APP_SERVICES[@]}"

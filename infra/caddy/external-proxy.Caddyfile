@@ -1,0 +1,29 @@
+# Neusaat Avenza site blocks for a Caddy that already runs on the server and
+# shares the Docker network named in PROXY_NETWORK (docker-compose.external-proxy.yml).
+# Replace the two host names, append to that Caddy's Caddyfile, then reload it.
+# Same rules as infra/caddy/Caddyfile.
+
+api.avenza.example.com {
+	encode zstd gzip
+	header {
+		-Server
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+	}
+	# The API takes uploads up to 200 MB (training videos).
+	request_body {
+		max_size 210MB
+	}
+	# Metrics stay inside the server.
+	@metrics path /internal/metrics /internal/metrics/*
+	respond @metrics 404
+	reverse_proxy avenza-api:4000
+}
+
+avenza.example.com {
+	encode zstd gzip
+	header {
+		-Server
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+	}
+	reverse_proxy avenza-web:3000
+}

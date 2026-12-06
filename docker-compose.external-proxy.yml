@@ -1,0 +1,18 @@
+# Neusaat Avenza behind a reverse proxy that already runs on the server
+# (for example a Caddy container shared by several apps).
+#
+# Used by scripts/ops/deploy.sh when .env sets PROXY_NETWORK to that proxy's
+# Docker network. The API and web app then also join that network, reachable
+# by container name (avenza-api:4000, avenza-web:3000), and the bundled Caddy
+# is not started. Add infra/caddy/external-proxy.Caddyfile to the proxy.
+# PostgreSQL, Redis and MinIO stay on Avenza's private network only.
+services:
+  api:
+    networks: [avenza, proxy]
+  web:
+    networks: [avenza, proxy]
+
+networks:
+  proxy:
+    name: ${PROXY_NETWORK:?Set PROXY_NETWORK in .env to the proxy's Docker network}
+    external: true

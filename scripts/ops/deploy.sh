@@ -12,7 +12,16 @@ set -euo pipefail
 REF="${1:?Usage: $0 <tag|branch|commit>}"
 ROOT_DIR="${APP_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 cd "$ROOT_DIR"
-compose() { docker compose -f docker-compose.prod.yml --env-file .env "$@"; }
+# PROXY_NETWORK in .env: the server already runs a reverse proxy on that Docker
+# network, so the app joins it and the bundled Caddy is not started.
+PROXY_NETWORK="$(grep -E '^PROXY_NETWORK=' .env 2>/dev/null | tail -1 | cut -d= -f2- || true)"
+COMPOSE_FILES=(-f docker-compose.prod.yml)
+APP_SERVICES=(api worker web caddy)
+if [[ -n "$PROXY_NETWORK" ]]; then
+  COMPOSE_FILES+=(-f docker-compose.external-proxy.yml)
+  APP_SERVICES=(api worker web)
+fi
+compose() { docker compose "${COMPOSE_FILES[@]}" --env-file .env "$@"; }
 log() { printf '[deploy %s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 
 [[ -f .env ]] || { echo "No .env here; see DEPLOY.md." >&2; exit 1; }
@@ -52,7 +61,7 @@ log "refreshing the plan catalogue"
 compose run --rm --no-deps api node_modules/.bin/tsx prisma/seed-entitlements.ts
 
 log "restarting the app"
-compose up -d --remove-orphans api worker web caddy
+compose up -d --remove-orphans "${APP_SERVICES[@]}"
 
 for _ in $(seq 1 30); do
   if [[ "$(docker inspect -f '{{.State.Health.Status}}' avenza-api 2>/dev/null)" == healthy ]]; then

@@ -136,6 +136,22 @@ curl -sI https://APP_HOST/login | grep -i content-security-policy
 
 ---
 
+### On a server that already runs Caddy
+
+If the server already has a reverse proxy in a Docker container (for example a
+Caddy shared by several apps), do not let Avenza's Caddy take ports 80 and 443:
+
+1. In `.env`, set `PROXY_NETWORK` to that proxy's Docker network (for example
+   `app_net`). `deploy.sh` then adds `docker-compose.external-proxy.yml`: the
+   API and web app also join that network as `avenza-api:4000` and
+   `avenza-web:3000`, and the bundled Caddy is not started.
+2. Append `infra/caddy/external-proxy.Caddyfile`, with your two host names, to
+   that proxy's Caddyfile and reload it (`docker exec caddy caddy reload
+   --config /etc/caddy/Caddyfile`). Edit the file in place: an editor that
+   replaces it breaks a single-file bind mount.
+3. Both DNS names must point straight at the server (with Cloudflare: "DNS
+   only"), so the proxy can get the certificates.
+
 ## 5. Releasing a new version
 
 On GitHub: publish a release (tag such as `v1.4.0`), or run the **Deploy

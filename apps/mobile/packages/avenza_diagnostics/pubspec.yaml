@@ -1,0 +1,16 @@
+name: avenza_diagnostics
+description: Internal Android diagnostics bridge for existing Avenza execution.
+version: 0.0.1
+publish_to: none
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+  flutter: '>=3.22.0'
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.neusaat.avenza.diagnostics
+        pluginClass: MobileDiagnosticsPlugin

@@ -1,0 +1,246 @@
+class _ProductFormSheet extends ConsumerStatefulWidget {
+  const _ProductFormSheet({this.existing});
+  final CompanyStockItem? existing;
+
+  @override
+  ConsumerState<_ProductFormSheet> createState() => _ProductFormSheetState();
+}
+
+class _ProductFormSheetState extends ConsumerState<_ProductFormSheet> {
+  late final _name = TextEditingController(text: widget.existing?.name ?? '');
+  late final _category = TextEditingController(text: widget.existing?.category ?? '');
+  late final _mrp = TextEditingController(text: widget.existing == null ? '' : widget.existing!.mrp.toStringAsFixed(2));
+  late final _pts = TextEditingController(text: widget.existing?.pts?.toStringAsFixed(2) ?? '');
+  late final _ptr = TextEditingController(text: widget.existing?.ptr?.toStringAsFixed(2) ?? '');
+  late final _hsn = TextEditingController(text: widget.existing?.hsnCode ?? '');
+  late final _packSize = TextEditingController(text: (widget.existing?.packSize ?? 1).toString());
+  late final _reorder = TextEditingController(text: (widget.existing?.reorderThreshold ?? 50).toString());
+  late final _openingStock = TextEditingController(text: '0');
+  double? _gstPercent;
+  bool _saving = false;
+  String? _error;
+
+  bool get _isEdit => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _gstPercent = widget.existing?.gstPercent;
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_name, _category, _mrp, _pts, _ptr, _hsn, _packSize, _reorder, _openingStock]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  bool get _canSubmit =>
+      _name.text.trim().isNotEmpty && _category.text.trim().isNotEmpty && (double.tryParse(_mrp.text) ?? 0) > 0;
+
+  Future<void> _submit() async {
+    if (!_canSubmit) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final api = ref.read(productsApiProvider);
+      final result = _isEdit
+          ? await api.update(
+              widget.existing!.id,
+              name: _name.text.trim(),
+              category: _category.text.trim(),
+              mrp: double.parse(_mrp.text),
+              pts: double.tryParse(_pts.text),
+              ptr: double.tryParse(_ptr.text),
+              hsnCode: _hsn.text.trim().isEmpty ? null : _hsn.text.trim(),
+              gstPercent: _gstPercent,
+              packSize: int.tryParse(_packSize.text),
+              reorderThreshold: int.tryParse(_reorder.text),
+            )
+          : await api.create(
+              name: _name.text.trim(),
+              category: _category.text.trim(),
+              mrp: double.parse(_mrp.text),
+              pts: double.tryParse(_pts.text),
+              ptr: double.tryParse(_ptr.text),
+              hsnCode: _hsn.text.trim().isEmpty ? null : _hsn.text.trim(),
+              gstPercent: _gstPercent,
+              packSize: int.tryParse(_packSize.text) ?? 1,
+              reorderThreshold: int.tryParse(_reorder.text) ?? 50,
+              stock: int.tryParse(_openingStock.text) ?? 0,
+            );
+      if (!mounted) return;
+      setState(() => _saving = false);
+      if (result != null) {
+        Navigator.of(context).pop(true);
+      } else {
+        setState(() => _error = _isEdit
+            ? 'Failed to update product. Please try again.'
+            : 'Failed to create product. Check all required fields.');
+      }
+    } on DioException catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = _isEdit
+            ? 'Failed to update product. Please try again.'
+            : 'Failed to create product. Check all required fields.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: sheetBottomInset(context)),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                decoration: BoxDecoration(color: theme.dividerColor, borderRadius: BorderRadius.circular(AppRadius.full)),
+              ),
+            ),
+            Text(_isEdit ? 'Edit: ${widget.existing!.name}' : 'Add New Product', style: AppTextStyles.headingLg),
+            const SizedBox(height: AppSpacing.sm),
+            if (_isEdit)
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                decoration: BoxDecoration(
+                  color: AppColors.info.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                child: Text(
+                  'Edit pricing and specs only. To change stock quantity use Adjust Stock '
+                  'or record a GRN.',
+                  style: AppTextStyles.bodySm.copyWith(color: muted),
+                ),
+              ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Product name *', hintText: 'e.g. Amoxicillin 500mg'),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _category,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Category *', hintText: 'e.g. Antibiotic'),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _mrp,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'MRP (₹) *', hintText: '0.00'),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: TextField(
+                  controller: _pts,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'PTS (₹)', hintText: '≈ MRP × 0.55'),
+                ),
+              ),
+            ]),
+            const SizedBox(height: AppSpacing.md),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _ptr,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'PTR (₹)', hintText: '≈ MRP × 0.62'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: TextField(
+                  controller: _hsn,
+                  style: const TextStyle(fontFamily: 'monospace'),
+                  decoration: const InputDecoration(labelText: 'HSN Code', hintText: 'e.g. 30049099'),
+                ),
+              ),
+            ]),
+            const SizedBox(height: AppSpacing.md),
+            DropdownButtonFormField<double>(
+              initialValue: _gstPercent,
+              decoration: const InputDecoration(labelText: 'GST %', hintText: 'Select GST rate'),
+              items: [
+                for (final rate in gstRates)
+                  DropdownMenuItem(value: rate, child: Text('${rate.toStringAsFixed(0)}%')),
+              ],
+              onChanged: (v) => setState(() => _gstPercent = v),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _packSize,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Pack size (units)', hintText: '1'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: TextField(
+                  controller: _reorder,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Reorder threshold', hintText: '50'),
+                ),
+              ),
+            ]),
+            if (!_isEdit) ...[
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _openingStock,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Opening stock (units)',
+                  hintText: '0',
+                  helperText: 'Initial company stock at time of creation. Use GRN to add more later.',
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              Text(_error!, style: AppTextStyles.bodySm.copyWith(color: AppColors.danger)),
+            ],
+            const SizedBox(height: AppSpacing.lg),
+            Row(
+              children: [
+                Expanded(child: OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel'))),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: _saving || !_canSubmit ? null : _submit,
+                    icon: _saving
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : Icon(_isEdit ? Icons.edit_outlined : Icons.add, size: 16),
+                    label: Text(_saving ? 'Saving…' : (_isEdit ? 'Save Changes' : 'Add Product')),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

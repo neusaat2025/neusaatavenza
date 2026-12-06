@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same as drawable/launch_background.xml. Kept as a separate v21 copy
+     because the Flutter template ships one, and leaving it pointing at the
+     old plain-colour background would make API 21+ devices (i.e. all of
+     them) flash a blank window before the brand mark appears. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/launch_background" />
+    <item>
+        <bitmap
+            android:gravity="center"
+            android:src="@mipmap/ic_launcher" />
+    </item>
+</layer-list>

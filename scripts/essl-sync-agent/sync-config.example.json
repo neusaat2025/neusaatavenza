@@ -1,0 +1,38 @@
+{
+  "avenza": {
+    "apiUrl": "https://api.example.com/api/v1",
+    "connectionCode": "REPLACE_WITH_CONNECTION_CODE",
+    "deviceLocation": "Head office",
+    "timeoutSeconds": 120
+  },
+  "essl": {
+    "provider": "sqlserver",
+    "sqlServerInstance": "REPLACE_WITH_SQL_SERVER",
+    "database": "REPLACE_WITH_DATABASE",
+    "authentication": "windows",
+    "encrypt": true,
+    "trustServerCertificate": false,
+    "sourceTimeZone": "India Standard Time",
+    "schema": "dbo",
+    "table": "NeusaatEsslAttendanceExport",
+    "columns": {
+      "sourceRecordId": "SourceRecordId",
+      "userId": "DeviceUserCode",
+      "logDate": "PunchTime",
+      "direction": "Direction",
+      "deviceId": "DeviceId",
+      "verifyMode": "VerifyMode",
+      "sourceUpdatedAt": "SourceUpdatedAt"
+    }
+  },
+  "sync": {
+    "batchSize": 500,
+    "retryCount": 4,
+    "retryDelaySeconds": 10,
+    "logRetentionDays": 30
+  },
+  "security": {
+    "allowedTaskUser": "COMPUTERNAME\\svc_neusaat_essl",
+    "allowUnsignedDevelopment": false
+  }
+}

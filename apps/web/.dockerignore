@@ -1,0 +1,35 @@
+# Keep secrets and local state out of the image.
+#
+# The builder stage does `COPY . .`, and without this it copied `.env.local`
+# straight into a layer. The production stage only takes `public`,
+# `.next/standalone` and `.next/static`, so it did not reach the final image —
+# but anyone who can pull the *builder* layer, or read the local build cache,
+# can read the file, and Next.js can inline env values into the standalone
+# bundle regardless.
+.env
+.env.*
+!.env.example
+
+# Never ship the build host's modules: they are the wrong platform's binaries
+# and they silently defeat the lockfile install in the layer above.
+node_modules
+.next
+out
+
+.git
+.gitignore
+.vscode
+.idea
+
+# Test and tooling output — nothing here is needed to run the app, and every
+# file copied is a layer to invalidate on the next build.
+coverage
+playwright-report
+test-results
+e2e
+*.log
+*.tsbuildinfo
+
+Dockerfile
+.dockerignore
+README*.md

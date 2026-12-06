@@ -1,0 +1,4 @@
+# The Firebase service account is a credential — it must never be committed.
+# Place `firebase-adminsdk.json` here; docker-compose.prod.yml mounts it
+# read-only at /run/secrets/firebase-adminsdk.json.
+*.json

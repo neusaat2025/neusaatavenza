@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark-mode launch window. Matches AppColors.bgDark, which is what the
+         Dart splash paints, so a cold start in dark mode doesn't flash white
+         before Flutter takes over. The adaptive-icon background stays white in
+         both modes — that is the icon's own canvas, not the app's. -->
+    <color name="launch_background">#0F1117</color>
+</resources>

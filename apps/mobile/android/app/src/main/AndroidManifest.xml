@@ -1,0 +1,137 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Required to inspect NetworkCapabilities.TRANSPORT_VPN before any
+         attendance, field-day or visit action. This is a normal permission. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Location. FINE gives the GPS accuracy geofencing and visit proximity
+         need; COARSE must be declared alongside it or Android 12+ rejects the
+         request outright.
+
+         Deliberately NOT ACCESS_BACKGROUND_LOCATION. Field-day tracking runs as
+         a location foreground service (see FieldDayTrackingService), which keeps
+         recording with the app backgrounded and the screen off on `whileInUse`
+         alone. Adding background location would gain nothing and would drag the
+         release through Play's special-declaration review. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Required from Android 14 for the location foreground service that
+         records the field-day trail. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- background_downloader merges a service declared with
+         foregroundServiceType="dataSync" for the on-device AI model download.
+         From Android 14, startForeground() with a type that is not declared here
+         throws SecurityException and kills the process — so without this line the
+         model download can only run while the user watches the screen. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- The download's progress notification. Runtime-requested on Android 13+;
+         without the declaration the request is denied silently and the download
+         has no visible progress once backgrounded. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Lets the field-day start screen ask Android to exempt Avenza from
+         battery optimisation (TrackingReliabilityPlugin). Without the exemption,
+         vendor battery managers freeze the tracker and the rep's route goes
+         silent. A field-force location tracker is a documented exemption case. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <application
+        android:label="@string/app_name"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <!-- Specifies an Android theme to apply to this Activity as soon as
+                 the Android process has started. This theme is visible to the user
+                 while the Flutter UI initializes. After that, this theme continues
+                 to determine the Window background behind the Flutter UI. -->
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".NativeFieldTrackingService"
+            android:exported="false"
+            android:foregroundServiceType="location"
+            android:stopWithTask="false" />
+        <!-- Don't delete the meta-data below.
+             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+
+        <!--
+            FCM fallbacks for a message that arrives while the app is
+            backgrounded or killed. The system builds that notification itself —
+            no Dart runs — so nothing in NotificationsService can influence it.
+
+            Without default_notification_channel_id, Android 8+ posts those to an
+            SDK-created "Miscellaneous" channel: it sits outside the three
+            channels this app creates, so a rep who has muted approvals still
+            gets them, and the importance the server asked for is ignored. The
+            server does set a channelId per category, so this only catches
+            messages sent without one — a console test send, or a data-only
+            message.
+
+            Without default_notification_icon, Android falls back to the
+            launcher icon. A full-colour icon in the status bar is flattened to
+            its alpha channel and renders as a plain white square. The
+            monochrome silhouette `build_app_icon.dart` already generates for
+            Android 13 themed icons is the correct shape for this, and exists in
+            every density.
+        -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="pharmarep_default" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_launcher_monochrome" />
+
+        <!-- Home-screen widget -->
+        <receiver android:name=".HomeWidget"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/home_widget_info" />
+        </receiver>
+    </application>
+    <!-- Required to query activities that can process text, see:
+         https://developer.android.com/training/package-visibility and
+         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
+
+         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
+    <queries>
+        <!-- Avi uses installed speech voices on explicit tap; no microphone. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT"/>
+            <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Phase 6: well-known mock-location apps (visibility on Android 11+). -->
+        <package android:name="com.lexa.fakegps" />
+        <package android:name="com.incorporateapps.fakegps.fre" />
+        <package android:name="com.blogspot.newapphorizons.fakegps" />
+        <package android:name="com.gsmartstudio.fakegps" />
+        <package android:name="com.evezzon.fakegps" />
+        <package android:name="com.theappninjas.fakegpsjoystick" />
+        <package android:name="com.fakegps.mock" />
+        <package android:name="ru.gavrikov.mocklocations" />
+    </queries>
+</manifest>

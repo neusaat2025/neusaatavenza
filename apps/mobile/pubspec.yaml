@@ -1,0 +1,171 @@
+name: pharmarep_mobile
+description: PharmaRep OS — field rep mobile companion (visits, DCRs, expenses, offline-first).
+publish_to: "none"
+version: 1.0.9+47
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  avenza_diagnostics:
+    path: packages/avenza_diagnostics
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+
+  # State + routing
+  flutter_riverpod: ^2.6.1
+  go_router: ^14.6.1
+
+  # Networking
+  dio: ^5.7.0
+  dio_cookie_manager: ^3.1.1
+  cookie_jar: ^4.0.8
+
+  # Storage
+  flutter_secure_storage: ^9.2.2
+  sqflite: ^2.4.0
+  path_provider: ^2.1.5
+  path: ^1.9.0
+
+  # UI / animation
+  flutter_animate: ^4.5.0
+  fl_chart: ^0.69.0
+  cached_network_image: ^3.4.1
+
+  # Maps + location
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  geolocator: ^13.0.1
+  geocoding: ^3.0.0
+  local_auth: ^2.2.0
+
+  # Camera / files
+  image_picker: ^1.1.2
+  # Chooses arbitrary documents (PDF, decks) for the detailing library, which
+  # `image_picker` cannot do. Declares no Android permissions of its own, so it
+  # does not affect the Play photo/video declarations.
+  file_picker: ^8.1.7
+  # open_filex removed: never used anywhere in the app, and its manifest
+  # declares READ_MEDIA_IMAGES / VIDEO / AUDIO. Those permissions triggered
+  # Play's Photo and Video Permissions declaration — a policy review that
+  # requires broad media access to be *core* app functionality, which it is not
+  # here. External content is opened with url_launcher instead.
+  url_launcher: ^6.3.1
+
+  # e-Detailing viewers. Assets are streamed from an auth-gated endpoint, so
+  # they cannot be handed to an external app by URL — they are fetched through
+  # the authenticated client and rendered in-app, which also keeps the rep
+  # inside the detailing session while the timer runs.
+  pdfx: ^2.9.1
+  video_player: ^2.9.2
+
+  # Notifications
+  firebase_core: ^3.6.0
+  firebase_messaging: ^15.1.3
+  flutter_local_notifications: ^17.2.4
+
+  # Misc
+  connectivity_plus: ^6.0.5
+  flutter_dotenv: ^5.2.1
+  intl: ^0.19.0
+  sentry_flutter: ^8.10.1
+  uuid: ^4.5.1
+  collection: ^1.18.0
+  package_info_plus: ^8.0.2       # app version in Settings screen
+
+  # ── Phase 4 — On-device AI ──
+  llama_flutter_android: 0.2.6    # bundled llama.cpp Android runtime (JNI + optional Vulkan)
+  speech_to_text: ^7.3.0          # on-device speech recognition (7.x removes deprecated v1 embedding)
+  record: 5.1.1                   # audio recording (5.2.x has record_linux/platform-interface incompatibility)
+  flutter_tts: ^4.0.2             # on-device text-to-speech
+  crypto: ^3.0.3                  # SHA-256 model verification
+  background_downloader: ^9.5.4   # resumable model download
+  google_mlkit_text_recognition: ^0.13.0  # receipt OCR
+  audioplayers: ^6.0.0            # meeting audio playback
+  workmanager: ^0.7.0             # scheduled daily-brief job (0.7+ removes deprecated v1 embedding)
+  synchronized: ^3.1.0            # inference mutex
+
+  # ── Mobile Enhancement Sprint ──
+  home_widget: ^0.7.0             # Android home-screen widget
+  shared_preferences: ^2.3.2      # demo-mode + onboarding flag
+  in_app_update: ^5.0.0
+  share_plus: ^12.0.2
+
+dev_dependencies:
+  # On-device tests. The grammar spike cannot run on the host: whether GBNF
+  # actually constrains sampling is a native question, and no host test
+  # substitutes for it.
+  integration_test:
+    sdk: flutter
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  build_runner: ^2.4.13
+  mockito: ^5.4.4                 # widget/unit-test mocks (MC2)
+  # NOT sqflite_common_ffi. It pulls `sqlite3` >=3.1.2, and from 3.5.x that
+  # package resolves its native library through a build hook that downloads a
+  # prebuilt `libsqlite3.<arch>.<os>.so` from GitHub — including
+  # `arm64.android` during an app build. On a machine without network that
+  # fails the Android build outright ("Failed host lookup: 'github.com'"), and
+  # it makes every build depend on a third-party release host. A dev-only test
+  # convenience must not be able to break the shipping build; the FTS coverage
+  # it enabled is documented in test/entity_cache_search_test.dart.
+  image: ^4.2.0                   # tool/build_app_icon.dart pads the logo for the launcher
+  flutter_launcher_icons: ^0.14.1 # regenerates mipmaps from the generated icon assets
+
+# Launcher icons are generated, not hand-placed. After changing the logo:
+#   dart run tool/build_app_icon.dart && dart run flutter_launcher_icons
+#
+# None of these paths is the raw logo (public/avenza_logo.png at the repo root,
+# transparent with wide empty margins). `build_app_icon.dart` trims it, centres
+# it, and emits one asset per job:
+#
+#   app_icon.png       legacy icon (pre-API 26). Opaque white plate, because a
+#                      legacy icon is unmasked and transparency would show the
+#                      wallpaper through the letterforms.
+#   app_icon_fg.png    adaptive foreground. Transparent, so the background
+#                      layer below is real and foreground parallax moves the
+#                      mark rather than a white block.
+#   app_icon_mono.png  themed-icon silhouette for Android 13+.
+#
+# `adaptive_icon_foreground_inset: 0` is deliberate: the safe-zone padding is
+# already baked into the asset, whose ink reaches 29.4% of the canvas radius
+# against Android's 33.3% guarantee. Insetting again here would shrink the mark
+# to roughly 25% and leave it lost inside the mask.
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/branding/app_icon.png
+  remove_alpha_ios: true
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: assets/branding/app_icon_fg.png
+  adaptive_icon_monochrome: assets/branding/app_icon_mono.png
+  adaptive_icon_foreground_inset: 0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - .env
+    # The trimmed, transparent, centred mark. Every in-app surface renders this
+    # rather than the raw logo, which is uncropped and lands off-centre.
+    # logo_animated.gif is the splash's animated mark (white background).
+    - assets/dashboard/field-pulse-scenery.webp
+    - assets/branding/logo_mark.png
+    - assets/branding/logo_animated.gif
+    - assets/whatsappicon/WhatsApp.svg.webp
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Variable.ttf
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts/Poppins-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Poppins-SemiBold.ttf
+          weight: 600
+
+# Force-upgrade record_linux to a version compatible with record_platform_interface 1.5.0
+dependency_overrides:
+  record_linux: ^1.3.0

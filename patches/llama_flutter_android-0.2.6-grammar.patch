@@ -1,0 +1,182 @@
+--- a/pigeons/llama_api.dart
++++ b/pigeons/llama_api.dart
+@@ -129,7 +129,16 @@
+   // Other
+   final int? seed;
+   final bool penalizeNewline;
+-  
++
++  /// GBNF grammar constraining the output. Null or empty = unconstrained.
++  ///
++  /// llama.cpp's grammar engine and `json-schema-to-grammar` are already
++  /// compiled into this plugin's binary; without a field to carry the grammar
++  /// they are unreachable from Dart. Constrained decoding is what makes a small
++  /// model's structured output reliable — it removes malformed JSON as a
++  /// failure mode entirely rather than reducing its frequency.
++  final String? grammar;
++
+   ChatRequest({
+     required this.messages,
+     this.template,
+@@ -148,6 +157,7 @@
+     this.mirostatEta = 0.1,
+     this.seed,
+     this.penalizeNewline = true,
++    this.grammar,
+   });
+ }
+ 
+--- a/lib/src/llama_api.dart
++++ b/lib/src/llama_api.dart
+@@ -214,6 +214,7 @@
+     required this.mirostatEta,
+     this.seed,
+     required this.penalizeNewline,
++    this.grammar,
+   });
+ 
+   /// Conversation history including system, user, and assistant messages.
+@@ -253,6 +254,9 @@
+ 
+   bool penalizeNewline;
+ 
++  /// GBNF grammar constraining the output. Null or empty = unconstrained.
++  String? grammar;
++
+   Object encode() {
+     return <Object?>[
+       messages,
+@@ -272,6 +276,7 @@
+       mirostatEta,
+       seed,
+       penalizeNewline,
++      grammar,
+     ];
+   }
+ 
+@@ -295,6 +300,9 @@
+       mirostatEta: result[14]! as double,
+       seed: result[15] as int?,
+       penalizeNewline: result[16]! as bool,
++      // Appended at the end of the positional list on both sides, so a peer
++      // that does not send it yields null rather than shifting every field.
++      grammar: result.length > 17 ? result[17] as String? : null,
+     );
+   }
+ }
+--- a/android/src/main/kotlin/com/write4me/llama_flutter_android/LlamaHostApi.kt
++++ b/android/src/main/kotlin/com/write4me/llama_flutter_android/LlamaHostApi.kt
+@@ -207,7 +207,9 @@
+   val mirostatTau: Double,
+   val mirostatEta: Double,
+   val seed: Long? = null,
+-  val penalizeNewline: Boolean
++  val penalizeNewline: Boolean,
++  /** GBNF grammar constraining the output. Null or empty = unconstrained. */
++  val grammar: String? = null
+ )
+  {
+   companion object {
+@@ -229,7 +231,10 @@
+       val mirostatEta = pigeonVar_list[14] as Double
+       val seed = pigeonVar_list[15] as Long?
+       val penalizeNewline = pigeonVar_list[16] as Boolean
+-      return ChatRequest(messages, template, maxTokens, temperature, topP, topK, minP, typicalP, repeatPenalty, frequencyPenalty, presencePenalty, repeatLastN, mirostat, mirostatTau, mirostatEta, seed, penalizeNewline)
++      // Appended at the end of the positional list, so a peer that does not
++      // send it yields null rather than shifting every field before it.
++      val grammar = if (pigeonVar_list.size > 17) pigeonVar_list[17] as String? else null
++      return ChatRequest(messages, template, maxTokens, temperature, topP, topK, minP, typicalP, repeatPenalty, frequencyPenalty, presencePenalty, repeatLastN, mirostat, mirostatTau, mirostatEta, seed, penalizeNewline, grammar)
+     }
+   }
+   fun toList(): List<Any?> {
+@@ -251,6 +256,7 @@
+       mirostatEta,
+       seed,
+       penalizeNewline,
++      grammar,
+     )
+   }
+ }
+--- a/android/src/main/kotlin/com/write4me/llama_flutter_android/LlamaFlutterAndroidPlugin.kt
++++ b/android/src/main/kotlin/com/write4me/llama_flutter_android/LlamaFlutterAndroidPlugin.kt
+@@ -133,7 +133,10 @@
+                     request.mirostatTau,
+                     request.mirostatEta,
+                     request.seed ?: -1L,  // Use -1 for random seed
+-                    request.penalizeNewline
++                    request.penalizeNewline,
++                    // GenerateRequest carries no grammar: raw completion stays
++                    // unconstrained, and only the chat path can be schema-bound.
++                    null
+                 ) { token ->
+                     if (!isStopping.get()) {
+                         mainHandler.post {
+@@ -228,7 +231,8 @@
+                     request.mirostatTau.toDouble(),
+                     request.mirostatEta.toDouble(),
+                     request.seed ?: -1L,  // Use -1 for random seed
+-                    request.penalizeNewline
++                    request.penalizeNewline,
++                    request.grammar
+                 ) { token ->
+                     if (!isStopping.get()) {
+                         mainHandler.post {
+@@ -426,6 +430,7 @@
+         mirostatEta: Double,
+         seed: Long,
+         penalizeNewline: Boolean,
++        grammar: String?,
+         tokenCallback: (String) -> Unit
+     )
+ 
+--- a/android/src/main/cpp/jni_wrapper.cpp
++++ b/android/src/main/cpp/jni_wrapper.cpp
+@@ -338,6 +338,7 @@
+     jdouble repeat_penalty, jdouble frequency_penalty, jdouble presence_penalty, jlong repeat_last_n,
+     jlong mirostat, jdouble mirostat_tau, jdouble mirostat_eta,
+     jlong seed, jboolean penalize_newline,
++    jstring grammar,
+     jobject token_callback) {
+     
+     if (g_token_callback != nullptr) {
+@@ -455,7 +456,39 @@
+     
+     llama_sampler_chain_params sparams = llama_sampler_chain_default_params();
+     g_sampler = llama_sampler_chain_init(sparams);
+-    
++
++    // Grammar first, so every later sampler chooses only from tokens the
++    // grammar already permits.
++    //
++    // Order is the whole point: a grammar applied *after* temperature or top-k
++    // would be filtering a set those samplers had already narrowed, and could
++    // find nothing legal left in it. Applied first, it masks the logits and the
++    // rest of the chain samples within what is allowed — which is why malformed
++    // output stops being possible rather than merely becoming rarer.
++    if (grammar != nullptr) {
++        const char* grammar_str = env->GetStringUTFChars(grammar, nullptr);
++        if (grammar_str != nullptr) {
++            if (grammar_str[0] != '\0') {
++                llama_sampler* grammar_sampler =
++                    llama_sampler_init_grammar(g_vocab, grammar_str, "root");
++                if (grammar_sampler != nullptr) {
++                    llama_sampler_chain_add(g_sampler, grammar_sampler);
++                    LOGI("Grammar sampler active (%zu bytes)", strlen(grammar_str));
++                } else {
++                    // A malformed GBNF returns null rather than aborting.
++                    // Generating unconstrained here would be worse than
++                    // useless: the caller asked for structured output and
++                    // would get prose that silently fails to parse. The log is
++                    // the only channel this can be reported on, so it is loud.
++                    LOGE("Grammar failed to compile; generation will be UNCONSTRAINED");
++                }
++            }
++            // Released only on the path that acquired it. Calling this with a
++            // null pointer is undefined behaviour, not a no-op.
++            env->ReleaseStringUTFChars(grammar, grammar_str);
++        }
++    }
++
+     // Add penalties first (applied to logits before sampling)
+     if (repeat_penalty != 1.0f || frequency_penalty != 0.0f || presence_penalty != 0.0f) {
+         llama_sampler_chain_add(g_sampler, llama_sampler_init_penalties(

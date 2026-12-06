@@ -1,0 +1,427 @@
+{
+  "label": "TEST FIXTURE ? not application facts",
+  "period": {
+    "current": {
+      "from": "2026-10-01",
+      "to": "2026-10-14"
+    },
+    "previous": {
+      "from": "2026-09-01",
+      "to": "2026-09-14"
+    }
+  },
+  "sales": {
+    "primary": {
+      "current": 80250,
+      "previous": 60000,
+      "change": 20250,
+      "percent": 33.75,
+      "count": 12,
+      "averageOrderValue": 6687.5,
+      "series": {
+        "current": [
+          {
+            "date": "2026-10-01",
+            "value": 764.29
+          },
+          {
+            "date": "2026-10-02",
+            "value": 1528.57
+          },
+          {
+            "date": "2026-10-03",
+            "value": 2292.86
+          },
+          {
+            "date": "2026-10-04",
+            "value": 3057.14
+          },
+          {
+            "date": "2026-10-05",
+            "value": 3821.43
+          },
+          {
+            "date": "2026-10-06",
+            "value": 4585.71
+          },
+          {
+            "date": "2026-10-07",
+            "value": 5350.0
+          },
+          {
+            "date": "2026-10-08",
+            "value": 6114.29
+          },
+          {
+            "date": "2026-10-09",
+            "value": 6878.57
+          },
+          {
+            "date": "2026-10-10",
+            "value": 7642.86
+          },
+          {
+            "date": "2026-10-11",
+            "value": 8407.14
+          },
+          {
+            "date": "2026-10-12",
+            "value": 9171.43
+          },
+          {
+            "date": "2026-10-13",
+            "value": 9935.71
+          },
+          {
+            "date": "2026-10-14",
+            "value": 10700.0
+          }
+        ],
+        "alignedPrevious": [
+          {
+            "date": "2026-10-01",
+            "sourceDate": "2026-09-01",
+            "value": 571.43
+          },
+          {
+            "date": "2026-10-02",
+            "sourceDate": "2026-09-02",
+            "value": 1142.86
+          },
+          {
+            "date": "2026-10-03",
+            "sourceDate": "2026-09-03",
+            "value": 1714.29
+          },
+          {
+            "date": "2026-10-04",
+            "sourceDate": "2026-09-04",
+            "value": 2285.71
+          },
+          {
+            "date": "2026-10-05",
+            "sourceDate": "2026-09-05",
+            "value": 2857.14
+          },
+          {
+            "date": "2026-10-06",
+            "sourceDate": "2026-09-06",
+            "value": 3428.57
+          },
+          {
+            "date": "2026-10-07",
+            "sourceDate": "2026-09-07",
+            "value": 4000.0
+          },
+          {
+            "date": "2026-10-08",
+            "sourceDate": "2026-09-08",
+            "value": 4571.43
+          },
+          {
+            "date": "2026-10-09",
+            "sourceDate": "2026-09-09",
+            "value": 5142.86
+          },
+          {
+            "date": "2026-10-10",
+            "sourceDate": "2026-09-10",
+            "value": 5714.29
+          },
+          {
+            "date": "2026-10-11",
+            "sourceDate": "2026-09-11",
+            "value": 6285.71
+          },
+          {
+            "date": "2026-10-12",
+            "sourceDate": "2026-09-12",
+            "value": 6857.14
+          },
+          {
+            "date": "2026-10-13",
+            "sourceDate": "2026-09-13",
+            "value": 7428.57
+          },
+          {
+            "date": "2026-10-14",
+            "sourceDate": "2026-09-14",
+            "value": 8000.0
+          }
+        ]
+      }
+    },
+    "secondary": {
+      "current": 105026.25,
+      "previous": 78769.69,
+      "change": 26256.56,
+      "percent": 33.3,
+      "count": 28,
+      "averageOrderValue": 3750.94,
+      "series": {
+        "current": [
+          {
+            "date": "2026-10-01",
+            "value": 1000.25
+          },
+          {
+            "date": "2026-10-02",
+            "value": 2000.5
+          },
+          {
+            "date": "2026-10-03",
+            "value": 3000.75
+          },
+          {
+            "date": "2026-10-04",
+            "value": 4001.0
+          },
+          {
+            "date": "2026-10-05",
+            "value": 5001.25
+          },
+          {
+            "date": "2026-10-06",
+            "value": 6001.5
+          },
+          {
+            "date": "2026-10-07",
+            "value": 7001.75
+          },
+          {
+            "date": "2026-10-08",
+            "value": 8002.0
+          },
+          {
+            "date": "2026-10-09",
+            "value": 9002.25
+          },
+          {
+            "date": "2026-10-10",
+            "value": 10002.5
+          },
+          {
+            "date": "2026-10-11",
+            "value": 11002.75
+          },
+          {
+            "date": "2026-10-12",
+            "value": 12003.0
+          },
+          {
+            "date": "2026-10-13",
+            "value": 13003.25
+          },
+          {
+            "date": "2026-10-14",
+            "value": 14003.5
+          }
+        ],
+        "alignedPrevious": [
+          {
+            "date": "2026-10-01",
+            "sourceDate": "2026-09-01",
+            "value": 750.19
+          },
+          {
+            "date": "2026-10-02",
+            "sourceDate": "2026-09-02",
+            "value": 1500.38
+          },
+          {
+            "date": "2026-10-03",
+            "sourceDate": "2026-09-03",
+            "value": 2250.56
+          },
+          {
+            "date": "2026-10-04",
+            "sourceDate": "2026-09-04",
+            "value": 3000.75
+          },
+          {
+            "date": "2026-10-05",
+            "sourceDate": "2026-09-05",
+            "value": 3750.94
+          },
+          {
+            "date": "2026-10-06",
+            "sourceDate": "2026-09-06",
+            "value": 4501.13
+          },
+          {
+            "date": "2026-10-07",
+            "sourceDate": "2026-09-07",
+            "value": 5251.31
+          },
+          {
+            "date": "2026-10-08",
+            "sourceDate": "2026-09-08",
+            "value": 6001.5
+          },
+          {
+            "date": "2026-10-09",
+            "sourceDate": "2026-09-09",
+            "value": 6751.69
+          },
+          {
+            "date": "2026-10-10",
+            "sourceDate": "2026-09-10",
+            "value": 7501.88
+          },
+          {
+            "date": "2026-10-11",
+            "sourceDate": "2026-09-11",
+            "value": 8252.06
+          },
+          {
+            "date": "2026-10-12",
+            "sourceDate": "2026-09-12",
+            "value": 9002.25
+          },
+          {
+            "date": "2026-10-13",
+            "sourceDate": "2026-09-13",
+            "value": 9752.44
+          },
+          {
+            "date": "2026-10-14",
+            "sourceDate": "2026-09-14",
+            "value": 10502.61
+          }
+        ]
+      }
+    },
+    "customerMix": [
+      {
+        "type": "doctor",
+        "value": 60000,
+        "count": 16
+      },
+      {
+        "type": "chemist",
+        "value": 45026.25,
+        "count": 12
+      }
+    ],
+    "target": {
+      "state": "available",
+      "reason": null,
+      "amount": 100000,
+      "actual": 60000,
+      "remaining": 40000,
+      "percent": 60,
+      "configured": 1,
+      "eligible": 2,
+      "untargetedValue": 45026.25,
+      "period": {
+        "label": "Oct 2026",
+        "from": "2026-10-01",
+        "to": "2026-10-31"
+      },
+      "cumulativeSeries": [
+        {
+          "date": "2026-10-01",
+          "value": 571.43
+        },
+        {
+          "date": "2026-10-02",
+          "value": 1714.29
+        },
+        {
+          "date": "2026-10-03",
+          "value": 3428.58
+        },
+        {
+          "date": "2026-10-04",
+          "value": 5714.29
+        },
+        {
+          "date": "2026-10-05",
+          "value": 8571.43
+        },
+        {
+          "date": "2026-10-06",
+          "value": 12000.0
+        },
+        {
+          "date": "2026-10-07",
+          "value": 16000.0
+        },
+        {
+          "date": "2026-10-08",
+          "value": 20571.43
+        },
+        {
+          "date": "2026-10-09",
+          "value": 25714.29
+        },
+        {
+          "date": "2026-10-10",
+          "value": 31428.58
+        },
+        {
+          "date": "2026-10-11",
+          "value": 37714.29
+        },
+        {
+          "date": "2026-10-12",
+          "value": 44571.43
+        },
+        {
+          "date": "2026-10-13",
+          "value": 52000.0
+        },
+        {
+          "date": "2026-10-14",
+          "value": 60000.0
+        }
+      ]
+    },
+    "comparison": {
+      "items": [
+        {
+          "id": "rep1",
+          "name": "Asha",
+          "value": 60000,
+          "orderCount": 16,
+          "target": 100000,
+          "achieved": 60000,
+          "percent": 60,
+          "headcount": 1,
+          "hasReportees": false
+        },
+        {
+          "id": "branch1",
+          "name": "Reporting team",
+          "value": 45026.25,
+          "orderCount": 12,
+          "target": null,
+          "achieved": null,
+          "percent": null,
+          "headcount": 3,
+          "hasReportees": true
+        }
+      ],
+      "total": 2,
+      "page": 1,
+      "limit": 50,
+      "group": "employees",
+      "type": "secondary"
+    },
+    "observations": [
+      {
+        "text": "Secondary sales increased against the comparable period.",
+        "path": "/secondary-orders"
+      },
+      {
+        "text": "One eligible employee has no sales target.",
+        "path": "/sales-targets"
+      }
+    ],
+    "sectionStates": {
+      "primary": "available",
+      "secondary": "available",
+      "target": "available"
+    }
+  }
+}

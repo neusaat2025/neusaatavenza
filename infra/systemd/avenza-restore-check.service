@@ -1,0 +1,12 @@
+[Unit]
+Description=Neusaat Avenza restore drill (restores the latest dump into a scratch database)
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/avenza
+ExecStart=/srv/avenza/scripts/ops/restore.sh check
+StandardOutput=journal
+StandardError=journal
+Nice=10

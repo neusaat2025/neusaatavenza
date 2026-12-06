@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import { countPayDays, leaveOn, type PayDay } from "./pay-days.js";
+import { DEFAULT_STATUTORY_RULES, NO_VARIABLE_PAYMENTS, calculatePayroll, type PayrollInput } from "./payroll-calculation.js";
+
+/** The owner's approved pay changes (2026-12-01). Everything else must match HRMS: payroll-golden.test.ts. */
+
+const WEEK = [1, 2, 3, 4, 5];
+/** June 2026: 30 days, 22 of them Monday to Friday. */
+const june = (change: (day: number) => Partial<PayDay> = () => ({})): PayDay[] =>
+  Array.from({ length: 30 }, (_, i) => ({
+    date: `2026-06-${String(i + 1).padStart(2, "0")}`, status: null, paidLeave: 0, unpaidLeave: 0, holidays: 0, field: null, deviceReview: false, ...change(i + 1),
+  }));
+const weekday = (n: number) => WEEK.includes(new Date(Date.UTC(2026, 5, n)).getUTCDay());
+/** Present on every working day except the ones given. */
+const presentExcept = (other: Record<number, Partial<PayDay>>) => june((n) => ({ ...(weekday(n) ? { status: "present" as const } : {}), ...other[n] }));
+
+function pay(days: PayDay[], { fieldStaff = false, ...extra }: Partial<PayrollInput> & { fieldStaff?: boolean } = {}) {
+  const { attendance, holidays, approvedLeave } = countPayDays(days, WEEK, fieldStaff);
+  return calculatePayroll({
+    month: 6, year: 2026, employee: { name: "Asha Rao", code: "E1" },
+    components: [{ component_code: "BASIC", component_name: "Basic", component_type: "earning", amount: "30000.00" }],
+    workingDays: WEEK, cycle: null, attendance, holidays, approvedLeave, alwaysUseAttendance: fieldStaff, statutory: DEFAULT_STATUTORY_RULES,
+    overtime: [], compOffDays: 0, variable: NO_VARIABLE_PAYMENTS, tax: { declaration: null, regimes: null }, ...extra,
+  });
+}
+
+describe("1. approved leave counts without HR marking the day", () => {
+  it("pays approved leave, and leaves LWP unpaid", () => {
+    expect(pay(presentExcept({ 3: { status: null } })).daysWorked).toBe(29); // as in HRMS: nothing marked, so not paid
+    expect(pay(presentExcept({ 3: { status: null, paidLeave: 1 } })).daysWorked).toBe(30);
+    expect(pay(presentExcept({ 3: { status: null, unpaidLeave: 1 } }))).toMatchObject({ daysWorked: 29, lossOfPayDays: 1, grossSalary: 29000 });
+    expect(pay(presentExcept({ 3: { status: "absent", paidLeave: 1 } })).daysWorked).toBe(30);
+    expect(pay(presentExcept({ 3: { status: "absent" } })).daysWorked).toBe(29);
+  });
+
+  it("counts half days as half, and never pays more than a whole day", () => {
+    expect(pay(presentExcept({ 3: { status: null, paidLeave: 0.5 } })).daysWorked).toBe(29.5);
+    expect(pay(presentExcept({ 3: { status: "half_day", paidLeave: 0.5 } })).daysWorked).toBe(30);
+    // Worked another day's worth of hours? Still one day. Absent on the 4th shows any extra.
+    expect(pay(presentExcept({ 3: { status: "half_day", paidLeave: 1 }, 4: { status: "absent" } })).daysWorked).toBe(29);
+    expect(pay(presentExcept({ 3: { status: "present", paidLeave: 1 }, 4: { status: "absent" } })).daysWorked).toBe(29);
+    expect(pay(presentExcept({ 3: { status: "half_day", unpaidLeave: 0.5 } })).daysWorked).toBe(29.5);
+    expect(pay(presentExcept({ 3: { status: null, paidLeave: 0.5, unpaidLeave: 0.5 } })).daysWorked).toBe(29.5);
+  });
+
+  it("does not count leave twice on a marked day, a weekly off or a holiday", () => {
+    const absent = { 4: { status: "absent" as const } };
+    expect(pay(presentExcept({ 3: { status: "on_leave", paidLeave: 1 }, ...absent })).daysWorked).toBe(29);
+    expect(pay(presentExcept({ 3: { status: null, holidays: 1, paidLeave: 1 }, ...absent })).daysWorked).toBe(29);
+    expect(pay(presentExcept({ 3: { status: "on_leave", holidays: 1 }, ...absent })).daysWorked).toBe(29);
+    expect(pay(presentExcept({ 6: { paidLeave: 1 }, ...absent })).daysWorked).toBe(29); // a Saturday
+    expect(pay(presentExcept({ 6: { unpaidLeave: 1 }, 3: { holidays: 1, status: null, unpaidLeave: 1 } })).daysWorked).toBe(30);
+  });
+
+  it("never pays LWP, even when HR marked the day as leave", () => {
+    expect(pay(presentExcept({ 3: { status: "on_leave" } })).daysWorked).toBe(30); // as in HRMS
+    expect(pay(presentExcept({ 3: { status: "on_leave", unpaidLeave: 1 } })).daysWorked).toBe(29);
+    expect(pay(presentExcept({ 3: { status: "on_leave", unpaidLeave: 0.5 } })).daysWorked).toBe(29.5);
+    // Working on a holiday is paid twice in HRMS, which would hide the LWP.
+    expect(pay(presentExcept({ 3: { status: null, unpaidLeave: 1 }, 4: { holidays: 1 } })).daysWorked).toBe(29);
+  });
+
+  it("still pays the full month to people with no attendance, whatever leave they took", () => {
+    expect(pay(june())).toMatchObject({ daysWorked: 30, lossOfPayDays: 0 });
+    expect(pay(june((n) => (n === 3 ? { paidLeave: 1 } : {})))).toMatchObject({ daysWorked: 30, grossSalary: 30000 });
+    expect(pay(june((n) => (n === 3 ? { unpaidLeave: 1 } : {})))).toMatchObject({ daysWorked: 29, lossOfPayDays: 1, grossSalary: 29000 });
+  });
+
+  it("reads half days of different kinds on one date", () => {
+    const r = (leaveType: string, halfDay: string | null, startDate = "2026-06-03", endDate = startDate) => ({ leaveType, halfDay, startDate, endDate });
+    expect(leaveOn("2026-06-03", [r("CL", "first_half"), r("LWP", "second_half")])).toEqual({ paidLeave: 0.5, unpaidLeave: 0.5 });
+    expect(leaveOn("2026-06-03", [r("WFH", null)])).toEqual({ paidLeave: 1, unpaidLeave: 0 });
+    expect(leaveOn("2026-06-03", [r("LWP", null), r("SL", null)])).toEqual({ paidLeave: 1, unpaidLeave: 0 });
+    expect(leaveOn("2026-06-05", [r("LWP", null, "2026-06-01", "2026-06-04")])).toEqual({ paidLeave: 0, unpaidLeave: 0 });
+    expect(leaveOn("2026-06-04", [r("LWP", null, "2026-06-01", "2026-06-04")])).toEqual({ paidLeave: 0, unpaidLeave: 1 });
+  });
+});
+
+describe("field staff, as in HRMS", () => {
+  const field = (outcome: string, reason: string | null = null, stale = false) => ({ field: { outcome, reason, stale } });
+
+  it("pays nothing for days nobody recorded, and each holiday once", () => {
+    expect(pay(june(), { fieldStaff: true })).toMatchObject({ daysWorked: 8, lossOfPayDays: 22 });
+    const worked = { 3: { holidays: 2, status: "present" as const }, 4: { status: "absent" as const } };
+    expect(pay(presentExcept(worked), { fieldStaff: true }).daysWorked).toBe(29);
+    expect(pay(presentExcept(worked)).daysWorked).toBe(30); // everybody else, as in HRMS
+    expect(pay(presentExcept({ 3: { status: null, paidLeave: 1 } }), { fieldStaff: true }).daysWorked).toBe(30);
+  });
+
+  it("stops for days HR must settle, but not for days that were simply not worked", () => {
+    const days = presentExcept({
+      1: { status: null, ...field("review", "leave") }, 2: { status: null, ...field("counted", null, true) }, 3: { status: null, ...field("waiting", "calculation_failed") },
+      4: { status: "holiday" }, 5: { status: null, ...field("waiting", "waiting_dcr") }, 8: { status: null }, 9: { status: null, deviceReview: true }, 10: field("counted"),
+    });
+    const result = countPayDays(days, WEEK, true);
+    expect(result.blocking.map((b) => `${b.date.slice(8)} ${b.reason}`)).toEqual(["01 field_review", "02 field_recheck", "03 field_check_failed", "04 holiday_not_in_calendar"]);
+    expect(result.advisory.map((a) => `${a.date.slice(8)} ${a.reason}`)).toEqual(expect.arrayContaining(["05 field_waiting", "08 not_marked", "09 device_review"]));
+    expect(countPayDays(days, WEEK, false).blocking).toEqual([]);
+    expect(countPayDays(june(), WEEK, false).advisory).toEqual([]); // the full month is paid, so nothing is missing
+  });
+});
+
+describe("2. other salary deductions are taken in full", () => {
+  const salary = (...deductions: Array<[string | null, string, string]>) => [
+    { component_code: "BASIC", component_name: "Basic", component_type: "earning", amount: "30000.00" },
+    ...deductions.map(([component_code, component_name, amount]) => ({ component_code, component_name, component_type: "deduction", amount })),
+  ];
+
+  it("takes them whatever the unpaid days, and leaves tax alone", () => {
+    const days = presentExcept({ 3: { status: "absent" } });
+    const before = pay(days, { components: salary() });
+    const after = pay(days, { components: salary(["LOAN", "Loan Recovery", "2000.00"], ["INSURANCE", "Insurance Premium", "499.50"], [null, "Canteen", "100"], ["GIFT", "Gift", "0.00"]) });
+    expect(after.otherDeductions).toEqual({ "Loan Recovery": 2000, "Insurance Premium": 499.5, Canteen: 100 });
+    expect(after.netSalary).toBe(Math.round((before.netSalary - 2599.5) * 100) / 100);
+    expect(after.totalDeductions).toBe(Math.round((before.totalDeductions + 2599.5) * 100) / 100);
+    for (const key of ["grossSalary", "pf", "esi", "tds", "professionalTax"] as const) expect(after[key]).toBe(before[key]);
+  });
+
+  it("does not take again what payroll works out itself", () => {
+    const days = presentExcept({});
+    const result = pay(days, { components: salary(["PF", "Provident Fund", "3600"], ["esi", "ESI", "225"], ["TDS", "Income Tax", "500"], ["PTAX", "Professional Tax", "200"]) });
+    expect(result.otherDeductions).toEqual({});
+    expect(result.totalDeductions).toBe(1800 + 200);
+  });
+
+  it("refuses a payslip below zero instead of saving one", () => {
+    const none = june((n) => (weekday(n) ? { status: "absent" } : {})); // 8 paid days, 8,000 a month
+    expect(() => pay(none, { components: salary(["LOAN", "Loan Recovery", "9000"]) })).toThrow(/more than .* pay/);
+    expect(pay(none, { components: salary(["LOAN", "Loan Recovery", "500"]) }).netSalary).toBeGreaterThan(0);
+  });
+});
+
+describe("4. each overtime claim uses its own rate", () => {
+  it("pays 11 hours for 1 hour at double and 9 hours at the normal rate", () => {
+    const hourly = 30000 / (22 * 8);
+    expect(pay(june(), { overtime: [{ hours: 1, rate: 2 }, { hours: 9, rate: 1 }] }).otAmount).toBe(Math.round(hourly * 11 * 100) / 100);
+  });
+  it("gives the HRMS amount when every claim has the same rate, however they are split", () => {
+    const whole = pay(june(), { overtime: [{ hours: 7.31, rate: 1.75 }] });
+    expect(pay(june(), { overtime: [{ hours: 0.1, rate: 1.75 }, { hours: 0.2, rate: 1.75 }, { hours: 7.01, rate: 1.75 }] })).toEqual(whole);
+    expect(whole.notes).toContain("full month assumed");
+  });
+});
+
+describe("5. Professional Tax is the monthly slab amount, not reduced for unpaid days", () => {
+  const withPt = (amount = "200.00") => [
+    { component_code: "BASIC", component_name: "Basic", component_type: "earning", amount: "30000.00" },
+    { component_code: "PTAX", component_name: "Professional Tax", component_type: "deduction", amount },
+  ];
+
+  it("takes the salary's PT in full in a month with unpaid days", () => {
+    const days = presentExcept({ 3: { status: "absent" }, 4: { status: "absent" } });
+    const result = pay(days, { components: withPt() });
+    expect(result.daysWorked).toBe(28);
+    expect(result.professionalTax).toBe(200);
+  });
+
+  it("takes nothing when nothing is paid that month", () => {
+    // Leave without pay for the whole month: nothing is paid at all.
+    const result = pay(presentExcept({}), { components: withPt(), approvedLeave: { change: 0, unpaid: 30 } });
+    expect(result.grossSalary).toBe(0);
+    expect(result.professionalTax).toBe(0);
+  });
+});

@@ -1,0 +1,80 @@
+# dependencies
+node_modules
+.pnpm-store
+
+# build
+.next
+dist
+out
+
+# env
+.env
+.env*.local
+.env.prod
+# Legacy local-monitoring secret file; ignored even though the local stack was removed.
+.env.monitoring
+
+# Phase 6 - secrets must never be committed
+secrets/
+*.pem
+var/selfies/
+
+# logs
+*.log
+npm-debug.log*
+
+# misc
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.turbo
+
+# Playwright run artefacts — regenerated on every `npm run e2e`.
+test-results/
+playwright-report/
+tsconfig.tsbuildinfo
+*.tsbuildinfo
+
+# Local fork of llama_flutter_android used by the Phase 2 grammar spike.
+#
+# 28 MB and 1,600 files, almost all of it vendored llama.cpp — too much to
+# commit for a change that is five files wide. The change itself lives in
+# patches/llama_flutter_android-0.2.6-grammar.patch, which is reviewable and
+# reproducible; `scripts/apply-llama-fork.sh` rebuilds this directory from the
+# pub cache plus that patch.
+third_party/llama_flutter_android/
+
+# Local dependency overrides. Pub reads this automatically and it must not be
+# committed: it points at the gitignored directory above, so a fresh clone that
+# picked it up would fail to resolve.
+apps/mobile/pubspec_overrides.yaml
+
+#local images
+docs/images/
+
+#presentation images
+public/images/
+
+# Neusaat Avenza SaaS build
+# HRMS source kept only as a read-only porting reference; delete when the port is done.
+_reference/
+*.jks
+key.properties
+firebase-adminsdk*.json
+.env.uat
+
+# Firebase client config. Each brand supplies its own; never commit one.
+google-services.json
+GoogleService-Info.plist
+
+# Local tools and IDE state
+.claude/
+.codex/
+.dart-appdata/
+.idea/
+
+# Real settings for the eSSL agent (server and database names)
+scripts/essl-sync-agent/sync-config.json
+
+# Local runtime data (selfies, uploads) written by a development API
+apps/api/var/

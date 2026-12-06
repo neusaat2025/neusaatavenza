@@ -1,0 +1,14 @@
+[Unit]
+Description=Neusaat Avenza nightly backup (database, files, off-server copy)
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/avenza
+ExecStart=/srv/avenza/scripts/ops/backup.sh
+# A failed backup shows in `systemctl --failed` and the journal.
+StandardOutput=journal
+StandardError=journal
+Nice=10
+IOSchedulingClass=idle

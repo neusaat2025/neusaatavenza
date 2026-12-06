@@ -1,0 +1,48 @@
+# Line endings.
+#
+# Development happens on Windows with `core.autocrlf=true`, and CRLF ended up
+# committed for several files. That is harmless for source the toolchain parses,
+# and actively dangerous for anything Linux executes or interprets line by line:
+# a `\r` becomes part of the last token on the line.
+#
+# The concrete bite: a shell script whose shebang is `#!/bin/sh\r` fails with
+# "bad interpreter", and a Dockerfile or .dockerignore checked out with CRLF is
+# parsed by a toolchain that may or may not strip the carriage return.
+#
+# `text=auto` normalises to LF in the repository; the `eol=lf` entries below
+# force LF in the working tree too, on every platform, so what a developer sees
+# is what the server runs.
+
+* text=auto
+
+# Anything Linux reads as a script or config.
+Dockerfile      text eol=lf
+*.Dockerfile    text eol=lf
+.dockerignore   text eol=lf
+*.sh            text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+Caddyfile       text eol=lf
+*.Caddyfile     text eol=lf
+.env*.example   text eol=lf
+*.service       text eol=lf
+*.timer         text eol=lf
+
+# Lockfiles: byte-for-byte reproducibility matters, and `npm ci` compares them
+# against package.json. Never let a checkout rewrite them.
+package-lock.json text eol=lf
+pnpm-lock.yaml    text eol=lf
+
+# Binary — never touch these.
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.pdf  binary
+*.jks  binary
+*.keystore binary
+*.ttf  binary
+*.otf  binary
+*.woff binary
+*.woff2 binary

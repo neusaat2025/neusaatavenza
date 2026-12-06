@@ -1,0 +1,92 @@
+# Session handoff — where the build stands (2026-12-05)
+
+Read this first when picking the work up in a new session. It summarises state and open threads; details live in the linked docs.
+
+## State
+
+- **Built and tested locally:** launch-plan Steps 0–5, plus the Step 6 pilot preparation:
+  - the platform console, plans and features;
+  - Core and Pro field force, with incentives;
+  - Workforce and Enterprise HRMS: leave, attendance, shifts and overtime, biometric devices, field attendance, payroll, PF/ESI/PT/TDS, appraisals, recruitment, onboarding and exits, licences;
+  - the mobile app (rebranded, with HR self-service);
+  - the production deploy set;
+  - hardening: isolation sweep, company delete and export, downgrade warnings, rate limits, load check;
+  - the pilot rehearsal.
+
+  The full record is in [launch-plan.md](launch-plan.md), "Progress".
+- **Not committed.** The repository has no commits and no GitHub remote; all work is staged (`git add`). The first commit and push wait for the user to give a repository address, or to approve creating one with `gh`.
+- **Not deployed.** The production server does not exist yet. Deploy steps: `DEPLOY.md`. Pilot checklist: [pilot-plan.md](pilot-plan.md), section 1.
+
+## Waiting on the user
+
+1. A GitHub repository for this code; then commit and push.
+2. The server, two domain names, SMTP, an off-server backup bucket, Sentry and the Firebase project `com.neusaat.avenza`.
+3. ~~The Neusaat Avenza logo.~~ Done 2026-12-05: see "Logo" below. The old MG `logo.jpeg` was deleted.
+4. A lawyer's review of `docs/legal/*` and the bracketed facts filled in.
+5. Answers to the open payroll questions for the CA (launch-plan.md, Steps 2.4 and 2.5).
+6. Whether to add the web-only self-service screens to the mobile app. Suggested order: My Profile and My Documents, then My Appraisal and My Tax. Mobile already has leave (balances, apply, holidays, team away), attendance calendar, overtime, payslips, incentives and manager approvals.
+7. The pilot company.
+
+## People: users and employee records (2026-12-05)
+
+Sign-in and the employee record are kept in step; see launch-plan.md, "People: users and employee records kept in step". The demo API runs without watch: restart it (port 4300, `start-api.cmd` in the demo folder) after API changes. The IFSC lookup needs outbound HTTPS on the production server.
+
+## Web testing by hand (UAT)
+
+Guide: [uat-guide.md](uat-guide.md). Tracker with cases, logins and results: `C:\Users\Admin\Applications\neusaatavenza-demo\uat\Avenza-UAT-Tracker.xlsx` (outside the repo: it holds passwords). Four Rehearsal companies (one per plan, slug ending `-gzern`) were added to the demo on 2026-12-05 for it; remove them afterwards with `pilot-rehearsal.ts teardown`.
+
+Android was tested on 2026-12-06 (guide section 9, tracker sheet "8 Android").
+
+## Decisions of 2026-12-06
+
+- **AI is off for everyone.** `AI_FEATURES_AVAILABLE = false` in `apps/api/src/services/ai-policy.service.ts` overrides each company's AI setting, and switching AI on in company settings is refused. With it off: web Insights, Predictions and "AI availability" are out of the menu and redirect to the dashboard (`isAiPage` in `lib/nav.ts`); the Predictions API refuses; the Access Control rows for My Agent and Insights are hidden (values kept); mobile hides My Agent, Insights and Predictions (`PermissionState.canModule`), the receipt reader and category suggestions on expenses, and the daily brief switch. The "Insights" menu group is now "Reports". Rule-based helpers (carry suggestions, suggested route order, overtime days from attendance, the analytics executive summary) stay. To offer AI again, set the constant to true; each company's setting then applies.
+- **Professional Tax in full.** See launch-plan.md, "Approved 2026-12-06".
+- **Leave and overtime approvals on mobile.** They already existed in My Leave and My Overtime. Now the notifications (`/people/leave`, `/people/overtime`, `/people/payslips`) open those screens, and the manager home "Waiting on you" shows Leave and Overtime counts (`features/hr_self/hr_approval_counts.dart`).
+- The feature description of `sfa.analytics` changed in the catalogue; production picks it up when the entitlement seed runs (the demo row was updated by hand).
+
+## Logo
+
+The source files are `public/avenza_logo.png` (transparent, high resolution) and `public/avenza_logo_gif.gif` (8-frame glow sweep, white background) in the repository root. Everything else is built from them:
+- **Web:** `apps/web/public/brand/` (`avenza-mark.png`, `apple-touch-icon.png`, `avenza-logo-animated.gif`) and `apps/web/app/favicon.ico`. `PACKAGED_BRANDING.iconUrl` points at the mark; `components/brand/AvenzaLogo.tsx` draws it on a white plate. The animated version is on the sign-in page, the platform console sign-in and the page-loading screen; the still mark is in the header chip, the platform console sidebar and the favicon. A company's uploaded logo still replaces the mark in the header and on sign-in.
+- **Mobile:** `dart run tool/build_app_icon.dart && dart run flutter_launcher_icons` (the tool now reads `public/avenza_logo.png`). After running it, revert `ios/Runner.xcodeproj/project.pbxproj`: flutter_launcher_icons wrongly rewrites `ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS`. The splash plays `assets/branding/logo_animated.gif` and falls back to the still mark.
+- The GIF copies were cropped to a square and their background made pure white (scratch script, not kept). Redo that if the GIF changes.
+
+## Local demo
+
+Start scripts, test logins and notes are in `C:\Users\Admin\Applications\neusaatavenza-demo\README.txt`. They are kept outside the repository because they hold the demo's database password and keys.
+- Web app on port 3300, API on 4300, database `avenza_demo`.
+- Ports 3100, 4000 and 4100 belong to other local apps; leave them alone.
+- The demo database was built with `db push`: update it with `prisma db push`, not `migrate deploy`.
+
+## Working rules agreed with the user
+
+- **HRMS behaviour:** copy it from HRMS (`_reference/hrms`) and adjust; do not reinvent it. Change behaviour only to fix real bugs, and document each one.
+- **Pay:** show the user anything that changes pay *before* changing it.
+- **Git:** commit or push only when asked. Never commit `.env`, `secrets/`, keys, keystores, `key.properties` or Firebase files.
+- **Databases:** never use the existing local databases (`hrms`, `pharma_erp*`, `pharmarep*`). Tests use scratch databases, which are dropped afterwards.
+- **Wording:** the app's text never says "fraud" or "cheat".
+- **Tests first.** Known failures on untouched code are not regressions:
+  - API: 34 (the same 10 files);
+  - web: 2 (`travelSummary`, `searchInputUsage`);
+  - mobile: 65.
+  
+  Under full-suite load, a 5-second timeout in `sales-target-detail.test.ts` can fail; it passes on its own.
+- **Prisma:** never run `prisma format`. Write migrations by hand, then check drift with `prisma migrate diff`.
+
+## Useful commands
+
+```
+# API
+cd apps/api; npx tsc --noEmit; npx vitest run
+SAAS_INTEGRATION_DATABASE_URL=postgresql://.../scratch npx vitest run src/integration
+SAAS_ISOLATION_DATABASE_URL=... npx vitest run src/integration/company-isolation
+LOAD_CHECK_DATABASE_URL=.../scratch npx tsx scripts/load-check.ts
+
+# Web
+cd apps/web; npx tsc --noEmit; npx vitest run
+PILOT_ACCOUNTS=... PLAYWRIGHT_BASE_URL=http://localhost:3300 PLAYWRIGHT_NO_SERVER=1 npx playwright test e2e/pilot-walkthrough.spec.ts --workers=1
+# In Git Bash set MSYS_NO_PATHCONV=1 when passing /paths in env vars.
+
+# Mobile
+cd apps/mobile; flutter analyze; flutter test
+```

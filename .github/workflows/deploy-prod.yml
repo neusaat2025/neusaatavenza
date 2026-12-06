@@ -1,0 +1,73 @@
+name: Deploy Production
+
+# Runs only when a release is published or someone starts it by hand; a push
+# to main deploys nothing. The server builds the images itself
+# (scripts/ops/deploy.sh), so no registry is needed.
+#
+# Repository secrets (environment "production"):
+#   PROD_HOST, PROD_USER, PROD_SSH_KEY, PROD_SSH_FINGERPRINT (the host key)
+#   optional: SENTRY_AUTH_TOKEN, SENTRY_ORG, SENTRY_PROJECT
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag, branch or commit to deploy (e.g. v1.4.0)"
+        required: true
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    env:
+      REF: ${{ github.event.release.tag_name || inputs.ref }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+    steps:
+      - name: Check the ref
+        run: |
+          if ! printf '%s' "$REF" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+            echo "Refusing an unusual ref: $REF" >&2; exit 1
+          fi
+
+      - name: Deploy on the server
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          REF: ${{ env.REF }}
+        with:
+          host: ${{ secrets.PROD_HOST }}
+          username: ${{ secrets.PROD_USER }}
+          key: ${{ secrets.PROD_SSH_KEY }}
+          fingerprint: ${{ secrets.PROD_SSH_FINGERPRINT }}
+          envs: REF
+          command_timeout: 40m
+          script: |
+            set -e
+            cd /srv/avenza
+            scripts/ops/deploy.sh "$REF"
+
+      - uses: actions/checkout@v4
+        if: ${{ env.SENTRY_AUTH_TOKEN != '' }}
+        with:
+          ref: ${{ env.REF }}
+          fetch-depth: 0
+
+      - name: Tell Sentry about the release
+        if: ${{ env.SENTRY_AUTH_TOKEN != '' }}
+        env:
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+        run: |
+          RELEASE="$(git describe --tags --always)"
+          npx --yes @sentry/cli releases new "$RELEASE"
+          npx --yes @sentry/cli releases set-commits "$RELEASE" --auto
+          npx --yes @sentry/cli releases finalize "$RELEASE"

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launchers that ask for a round icon (Pixel, some OEM skins) read this.
+     Without it Android falls back to the legacy square mipmap and draws it
+     inside a circle, which crops the corners of the white plate.
+
+     Same layers as ic_launcher.xml: the artwork is already inside the adaptive
+     safe zone, so no additional inset is applied.
+
+     No legacy `mipmap-*/ic_launcher_round.png` is needed: minSdk is 26, so the
+     `anydpi-v26` qualifier matches on every device this app runs on. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@color/ic_launcher_background" />
+  <foreground android:drawable="@drawable/ic_launcher_foreground" />
+  <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>

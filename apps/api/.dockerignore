@@ -1,0 +1,34 @@
+# Keep secrets and local state out of the image.
+#
+# The builder stage does `COPY . .`. The API's `.env` carries the database URL,
+# the JWT signing secret and the S3 credentials — none of which belong in an
+# image layer, and all of which are supplied at run time by `env_file` instead.
+.env
+.env.*
+!.env.example
+
+# The Firebase service account is mounted read-only at run time
+# (`/run/secrets/firebase-adminsdk.json`). Copying it in would bake a
+# credential into the image.
+config/*.json
+
+node_modules
+dist
+
+# Runtime write targets — see the volume in docker-compose.prod.yml. Copying a
+# developer's local reports and selfie blobs into the image would ship one
+# tenant's data to every deployment.
+var
+
+.git
+.gitignore
+.vscode
+.idea
+
+coverage
+*.log
+*.tsbuildinfo
+
+Dockerfile
+.dockerignore
+README*.md

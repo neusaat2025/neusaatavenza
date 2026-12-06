@@ -1,0 +1,102 @@
+﻿Analyzing mobile...                                             
+
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\ai\ai_hub_screen.dart:103:24 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\ai\ai_hub_screen.dart:105:43 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\ai\daily_brief\daily_brief_card.dart:78:60 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\ai\daily_brief\daily_brief_card.dart:95:45 - deprecated_member_use
+warning - Unused import: 'package:flutter/material.dart' - lib\features\ai\daily_brief\daily_brief_workmanager.dart:1:8 - unused_import
+  error - Target of URI doesn't exist: '../llama_client.dart' - lib\features\ai\dcr_auto_fill_service.dart:3:8 - uri_does_not_exist
+  error - Undefined name 'llamaClientProvider' - lib\features\ai\dcr_auto_fill_service.dart:45:31 - undefined_identifier
+  error - The name 'ChatMessage' isn't a class - lib\features\ai\dcr_auto_fill_service.dart:47:15 - creation_with_non_type
+  error - The method 'ChatMessage' isn't defined for the type 'DcrAutoFillService' - lib\features\ai\dcr_auto_fill_service.dart:54:9 - undefined_method
+   info - Unnecessary braces in a string interpolation - lib\features\ai\dcr_auto_fill_service.dart:91:10 - unnecessary_brace_in_string_interps
+warning - Unused import: 'package:go_router/go_router.dart' - lib\features\ai\meeting_recorder\meeting_detail_screen.dart:7:8 - unused_import
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\ai\meeting_recorder\meeting_detail_screen.dart:65:71 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\ai\meeting_recorder\meeting_list_screen.dart:62:57 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\ai\meeting_recorder\meeting_recorder_screen.dart:161:69 - deprecated_member_use
+warning - Unused import: '../model_manager/model_manager.dart' - lib\features\ai\meeting_recorder\meeting_summarizer_service.dart:15:8 - unused_import
+   info - Don't use 'BuildContext's across async gaps, guarded by an unrelated 'mounted' check - lib\features\ai\model_manager\model_setup_screen.dart:31:28 - use_build_context_synchronously
+   info - Don't use 'BuildContext's across async gaps, guarded by an unrelated 'mounted' check - lib\features\ai\model_manager\model_setup_screen.dart:76:49 - use_build_context_synchronously
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\ai\model_manager\model_setup_screen.dart:101:45 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\ai\model_manager\model_setup_screen.dart:260:24 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\ai\visit_prep\visit_prep_card.dart:65:54 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\ai\visit_prep\visit_prep_card.dart:178:46 - deprecated_member_use
+warning - The declaration '_fmtTime' isn't referenced - lib\features\ai\voice_notes\voice_note_screen.dart:117:10 - unused_element
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\ai\voice_notes\voice_note_screen.dart:179:65 - deprecated_member_use
+warning - Unused import: '../model_manager/model_manager.dart' - lib\features\ai\voice_notes\voice_note_service.dart:15:8 - unused_import
+   info - Use 'const' with the constructor to improve performance - lib\features\auth\auth_notifier.dart:56:17 - prefer_const_constructors
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\auth\login_screen.dart:82:47 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\auth\login_screen.dart:102:58 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\dashboard\dashboard_screen.dart:119:59 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\dashboard\dashboard_screen.dart:121:67 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\dashboard\dashboard_screen.dart:235:36 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\dashboard\dashboard_screen.dart:289:62 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\dashboard\dashboard_screen.dart:360:48 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\dashboard\dashboard_screen.dart:410:53 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\dashboard\dashboard_screen.dart:411:72 - deprecated_member_use
+   info - Use 'const' with the constructor to improve performance - lib\features\dashboard\dashboard_screen.dart:432:12 - prefer_const_constructors
+   info - Use 'const' literals as arguments to constructors of '@immutable' classes - lib\features\dashboard\dashboard_screen.dart:433:17 - prefer_const_literals_to_create_immutables
+warning - The declaration '_statusColor' isn't referenced - lib\features\dcr\dcr_screen.dart:28:9 - unused_element
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\dcr\dcr_screen.dart:187:64 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\dcr\dcr_screen.dart:211:43 - deprecated_member_use
+   info - Statements in an if should be enclosed in a block - lib\features\doctors\doctor_detail_screen.dart:38:22 - curly_braces_in_flow_control_structures
+   info - Statements in an if should be enclosed in a block - lib\features\doctors\doctor_detail_screen.dart:43:22 - curly_braces_in_flow_control_structures
+   info - Statements in an if should be enclosed in a block - lib\features\doctors\doctor_detail_screen.dart:49:20 - curly_braces_in_flow_control_structures
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\expenses\add_expense_screen.dart:137:45 - deprecated_member_use
+   info - Use 'const' with the constructor to improve performance - lib\features\expenses\add_expense_screen.dart:140:24 - prefer_const_constructors
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\expenses\expenses_screen.dart:117:67 - deprecated_member_use
+warning - The declaration 'label' isn't referenced - lib\features\gamification\leaderboard_screen.dart:15:14 - unused_element
+  error - Too many positional arguments: 0 expected, but 1 found - lib\features\gamification\leaderboard_screen.dart:73:76 - extra_positional_arguments_could_be_named
+   info - Use 'const' literals as arguments to constructors of '@immutable' classes - lib\features\live\live_screen.dart:145:67 - prefer_const_literals_to_create_immutables
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\live\live_screen.dart:170:60 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\live\live_screen.dart:170:98 - deprecated_member_use
+   info - Use 'const' with the constructor to improve performance - lib\features\manager\dcr_approval_screen.dart:185:33 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\features\manager\dcr_approval_screen.dart:186:42 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\features\manager\dcr_approval_screen.dart:248:15 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\features\manager\manager_dashboard_screen.dart:187:14 - prefer_const_constructors
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\planner\day_planner_screen.dart:187:58 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\planner\day_planner_screen.dart:203:52 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\planner\day_planner_screen.dart:229:50 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\planner\day_planner_screen.dart:301:40 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\planner\day_planner_screen.dart:307:40 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\planner\day_planner_screen.dart:341:49 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\planner\day_planner_screen.dart:357:51 - deprecated_member_use
+warning - Unused import: '../../core/api/visits_api.dart' - lib\features\planner\planner_engine.dart:8:8 - unused_import
+   info - Use 'const' with the constructor to improve performance - lib\features\visits\quick_log_sheet.dart:189:21 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\features\visits\quick_log_sheet.dart:206:21 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\features\visits\quick_log_sheet.dart:225:21 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\features\visits\quick_log_sheet.dart:237:21 - prefer_const_constructors
+warning - The declaration '_unused' isn't referenced - lib\features\visits\quick_log_sheet.dart:273:6 - unused_element
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\visits\visit_logging_screen.dart:462:49 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\visits\visits_list_screen.dart:81:63 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\visits\visits_list_screen.dart:89:55 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\shared\widgets\ai_status_chip.dart:86:24 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\shared\widgets\ai_status_chip.dart:88:43 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\shared\widgets\animated_counter.dart:90:46 - deprecated_member_use
+   info - Use 'const' with the constructor to improve performance - lib\shared\widgets\app_drawer.dart:70:21 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\shared\widgets\app_drawer.dart:72:30 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\shared\widgets\app_drawer.dart:73:34 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\shared\widgets\app_drawer.dart:79:21 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\shared\widgets\app_drawer.dart:81:30 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\shared\widgets\app_drawer.dart:82:34 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\shared\widgets\app_shell.dart:51:26 - prefer_const_constructors
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\shared\widgets\cache_freshness_chip.dart:32:42 - deprecated_member_use
+   info - Use 'const' with the constructor to improve performance - lib\shared\widgets\smart_empty_states.dart:69:12 - prefer_const_constructors
+   info - Use 'const' literals as arguments to constructors of '@immutable' classes - lib\shared\widgets\smart_empty_states.dart:71:17 - prefer_const_literals_to_create_immutables
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\shared\widgets\smart_empty_states.dart:111:52 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\shared\widgets\sync_status_badge.dart:33:26 - deprecated_member_use
+   info - Use 'const' with the constructor to improve performance - test\visit_prep_card_test.dart:13:7 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - test\visit_prep_card_test.dart:14:16 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - test\visit_prep_card_test.dart:15:17 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - test\visit_prep_card_test.dart:16:19 - prefer_const_constructors
+  error - The name 'MyApp' isn't a class - test\widget_test.dart:16:35 - creation_with_non_type
+
+flutter : 90 issues found. (ran in 6.5s)
+At line:1 char:1
++ flutter analyze > analyze.txt 2>&1; Get-Content analyze.txt
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (90 issues found. (ran in 6.5s):St 
+   ring) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+

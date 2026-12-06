@@ -1,0 +1,40 @@
+# Neusaat Avenza — HTTPS in front of the web app and the API.
+#
+# Host names and the certificate email come from .env (APP_HOST, API_HOST,
+# ACME_EMAIL) through docker-compose.prod.yml. Caddy gets and renews the
+# Let's Encrypt certificates itself; ports 80 and 443 must reach this server
+# and both DNS names must point at it before the first start.
+
+{
+	email {$ACME_EMAIL}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		-Server
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$API_HOST} {
+	import common
+	# The API takes uploads up to 200 MB (training videos) and checks each
+	# kind itself; this only stops anything larger before it reaches Node.
+	request_body {
+		max_size 210MB
+	}
+	# Metrics stay inside the server (they also need METRICS_TOKEN).
+	@metrics path /internal/metrics /internal/metrics/*
+	respond @metrics 404
+	reverse_proxy api:4000
+}
+
+{$APP_HOST} {
+	import common
+	reverse_proxy web:3000
+}

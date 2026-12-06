@@ -1,0 +1,16 @@
+# Phase 6 - Android upload keystore template.
+#
+# Copy this file to `key.properties` next to it and fill in the real values.
+# `key.properties` and the .jks file are gitignored.
+#
+# Generate the keystore once per app:
+#   keytool -genkey -v -keystore upload-keystore.jks \
+#           -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+#
+# Store the .jks somewhere outside the repo (e.g. CI secret manager) and
+# point `storeFile` at the path that exists on the build machine.
+
+storeFile=/absolute/path/to/upload-keystore.jks
+storePassword=__change_me__
+keyAlias=upload
+keyPassword=__change_me__

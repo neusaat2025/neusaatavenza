@@ -1,0 +1,128 @@
+/**
+ * How a salary is filled in from its components, moved from the HRMS "Define
+ * Annual CTC Structure" form, and the totals from `ctc.repository.ts`.
+ *
+ * A COPY of apps/api/src/services/hr/payroll/salary-structure.ts, so the form
+ * shows what the server saves. salaryStructure.test.ts checks that the two stay
+ * the same, and that this one still gives the HRMS answers. Change the API file
+ * first, then copy it here.
+ *
+ * The form works in whole rupees a year, and a month's amount is saved.
+ */
+export interface StatutoryRules {
+  pf: { enabled: boolean; employeeRate: number; employerRate: number; ceilingBasic: number };
+  esi: { enabled: boolean; employeeRate: number; employerRate: number; grossThreshold: number };
+}
+
+// ----- copied from the API: everything below this line -----
+
+export interface StructureComponent {
+  id: string;
+  code: string;
+  type: string;
+  calculation_type: string;
+  percentage_of: string | null;
+  default_value: string | number | null;
+}
+/** Yearly amounts by component id. */
+export type AnnualAmounts = Record<string, number>;
+
+/** A percentage component for a year. PF and ESI follow the statutory rules instead of their own percentage. */
+export function computePercentageAmount(comp: StructureComponent, basicAnnual: number, grossAnnual: number, rules: StatutoryRules): number {
+  const code = (comp.code || "").toUpperCase();
+  if (code === "PF" || code === "EMP_PF") {
+    if (!rules.pf.enabled) return 0;
+    const monthlyBasic = basicAnnual / 12;
+    const cappedMonthlyBasic = Math.min(monthlyBasic, Number(rules.pf.ceilingBasic) || 0);
+    const rate = code === "PF" ? rules.pf.employeeRate : rules.pf.employerRate;
+    return Math.round(cappedMonthlyBasic * (Number(rate) / 100) * 12);
+  }
+  if (code === "ESI" || code === "EMP_ESI") {
+    if (!rules.esi.enabled) return 0;
+    const monthlyGross = grossAnnual / 12;
+    if (monthlyGross > (Number(rules.esi.grossThreshold) || 0)) return 0;
+    const rate = code === "ESI" ? rules.esi.employeeRate : rules.esi.employerRate;
+    return Math.round(grossAnnual * (Number(rate) / 100));
+  }
+  const pct = Number(comp.default_value) || 0;
+  if (comp.percentage_of === "BASIC") return Math.round(basicAnnual * (pct / 100));
+  if (comp.percentage_of === "GROSS") return Math.round(grossAnnual * (pct / 100));
+  return 0;
+}
+
+const grossOf = (components: StructureComponent[], amounts: AnnualAmounts) =>
+  components.filter((c) => c.type === "earning").reduce((sum, c) => sum + (amounts[c.id] || 0), 0);
+
+/** The amounts when the form opens: what is saved, or else each component's default. */
+export function buildInitialAmounts(
+  components: StructureComponent[], existing: Array<{ component_id: string; amount: string | number }>, basicSalary: number, rules: StatutoryRules,
+): AnnualAmounts {
+  const basicComp = components.find((c) => c.code === "BASIC");
+  const amounts: AnnualAmounts = {};
+  // 1. Saved and fixed amounts
+  for (const comp of components) {
+    const saved = existing.find((c) => c.component_id === comp.id);
+    if (saved) amounts[comp.id] = Math.round(Number(saved.amount) * 12);
+    else if (comp.calculation_type !== "percentage") amounts[comp.id] = Math.round((Number(comp.default_value) || 0) * 12);
+  }
+  const basicAnnual = basicComp ? (amounts[basicComp.id] ?? Math.round(basicSalary * 12)) : 0;
+  if (basicComp && amounts[basicComp.id] == null) amounts[basicComp.id] = basicAnnual;
+
+  // 2. Percentage earnings, before the gross that ESI needs
+  for (const comp of components) {
+    if (amounts[comp.id] != null) continue;
+    if (comp.type !== "earning") continue;
+    if (comp.calculation_type !== "percentage" || !comp.percentage_of) continue;
+    amounts[comp.id] = computePercentageAmount(comp, basicAnnual, 0, rules);
+  }
+  const grossAnnual = grossOf(components, amounts);
+
+  // 3. Everything else
+  for (const comp of components) {
+    if (amounts[comp.id] != null) continue;
+    amounts[comp.id] = comp.calculation_type === "percentage" && comp.percentage_of
+      ? computePercentageAmount(comp, basicAnnual, grossAnnual, rules)
+      : 0;
+  }
+  return amounts;
+}
+
+/** After an earning changes: percentage earnings first, then the rest from the new gross. */
+export function recalcPercentages(components: StructureComponent[], amounts: AnnualAmounts, rules: StatutoryRules): AnnualAmounts {
+  const updated = { ...amounts };
+  const basicComp = components.find((c) => c.code === "BASIC");
+  const basicAnnual = basicComp ? (updated[basicComp.id] || 0) : 0;
+  const isPercentage = (c: StructureComponent) => c.calculation_type === "percentage" && !!c.percentage_of && c.code !== "BASIC";
+  for (const comp of components) {
+    if (comp.type === "earning" && isPercentage(comp)) updated[comp.id] = computePercentageAmount(comp, basicAnnual, 0, rules);
+  }
+  const grossAnnual = grossOf(components, updated);
+  for (const comp of components) {
+    if (comp.type !== "earning" && isPercentage(comp)) updated[comp.id] = computePercentageAmount(comp, basicAnnual, grossAnnual, rules);
+  }
+  return updated;
+}
+
+/** What is saved: monthly amounts, without the zeroes. */
+export function toMonthly(amounts: AnnualAmounts): Array<{ componentId: string; amount: number }> {
+  return Object.entries(amounts)
+    .filter(([, amount]) => amount > 0)
+    .map(([componentId, amount]) => ({ componentId, amount: Math.round((amount / 12) * 100) / 100 }));
+}
+
+/** Monthly totals, and the yearly CTC. */
+export function summarise(components: Array<{ component_type: string; amount: string | number }>) {
+  let totalEarnings = 0;
+  let totalDeductions = 0;
+  let employerContributions = 0;
+  for (const c of components) {
+    const amt = parseFloat(c.amount as string) || 0;
+    if (c.component_type === "earning") totalEarnings += amt;
+    else if (c.component_type === "deduction") totalDeductions += amt;
+    else if (c.component_type === "employer_contribution") employerContributions += amt;
+  }
+  const grossSalary = totalEarnings;
+  const netSalary = totalEarnings - totalDeductions;
+  const monthlyCtc = grossSalary + employerContributions;
+  return { totalEarnings, totalDeductions, employerContributions, netSalary, grossSalary, monthlyCtc, annualCtc: monthlyCtc * 12 };
+}

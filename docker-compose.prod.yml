@@ -1,0 +1,254 @@
+# Neusaat Avenza — production stack for one dedicated server.
+#
+# Everything the app needs runs here, on a private network: PostgreSQL, Redis,
+# MinIO (file storage), the API, the background workers, the web app and Caddy
+# (HTTPS). Only Caddy publishes ports (80 and 443). Nothing is shared with any
+# other install.
+#
+# Settings come from `.env` next to this file (run `scripts/ops/make-secrets.sh`,
+# or copy `.env.production.example`). Key files live in `./secrets/`.
+# Step by step: DEPLOY.md.
+#
+# Hardening kept from the earlier install: the app containers have read-only
+# filesystems, a noexec /tmp, no extra privileges and no Linux capabilities, so
+# a dropped binary has nowhere to live and cannot run.
+
+x-app-hardening: &app-hardening
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+# Built here from the parts in .env, so each password is written once.
+# make-secrets.sh generates hex passwords, which need no URL escaping.
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:?}?schema=public
+  REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
+  STORAGE_DRIVER: s3
+  STORAGE_ENDPOINT: http://minio:9000
+  STORAGE_FORCE_PATH: "true"
+  STORAGE_BUCKET: ${STORAGE_BUCKET:-avenza}
+  STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?}
+  STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?}
+  WEB_URL: https://${APP_HOST:?}
+  CORS_ORIGINS: https://${APP_HOST:?}
+  JWT_ALG: RS256
+  JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private.pem
+  JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public.pem
+  TZ: Asia/Kolkata
+  # Prisma CLI telemetry would try to write to a read-only home directory.
+  CHECKPOINT_DISABLE: "1"
+
+services:
+  postgres:
+    container_name: avenza-postgres
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    shm_size: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+    networks: [avenza]
+
+  redis:
+    container_name: avenza-redis
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Queues live here, so keep them across restarts (append-only file), and
+    # never evict a queued job to make room.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes --maxmemory-policy noeviction"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+    networks: [avenza]
+
+  minio:
+    container_name: avenza-minio
+    image: minio/minio:${MINIO_TAG:-latest}
+    restart: unless-stopped
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+    networks: [avenza]
+
+  # One-off: makes the private bucket and the API's own storage user (read and
+  # write, not admin). Safe to run again; it exits when done. backup.sh also
+  # uses this image to copy the bucket into BACKUP_DIR.
+  minio-init:
+    container_name: avenza-minio-init
+    image: minio/mc:${MC_TAG:-latest}
+    depends_on:
+      minio: { condition: service_healthy }
+    restart: "no"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-avenza}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null
+        mc mb --ignore-existing "local/$$STORAGE_BUCKET"
+        mc anonymous set none "local/$$STORAGE_BUCKET"
+        mc admin user add local "$$STORAGE_ACCESS_KEY" "$$STORAGE_SECRET_KEY"
+        mc admin policy attach local readwrite --user "$$STORAGE_ACCESS_KEY" 2>/dev/null || true
+        echo "bucket $$STORAGE_BUCKET ready"
+    volumes:
+      - ${BACKUP_DIR:-/var/backups/avenza}:/backup
+    networks: [avenza]
+
+  api:
+    container_name: avenza-api
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: ${API_IMAGE:-avenza-api:latest}
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+    env_file: .env
+    environment:
+      <<: *app-env
+      PORT: "4000"
+    volumes:
+      # JWT keys, and the Firebase service account if push is used. Read-only.
+      - ./secrets:/run/secrets:ro
+      # Unlock-request PDFs and selfie blobs are written under /app/var.
+      - api_var:/app/var
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    <<: *app-hardening
+    networks: [avenza]
+
+  # BullMQ consumers: emails, push, reports, payroll and scheduled jobs.
+  worker:
+    container_name: avenza-worker
+    image: ${API_IMAGE:-avenza-api:latest}
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    env_file: .env
+    environment:
+      <<: *app-env
+      WORKER_METRICS_PORT: "9091"
+    command: ["node", "dist/workers/index.js"]
+    volumes:
+      - ./secrets:/run/secrets:ro
+      - api_var:/app/var
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
+    <<: *app-hardening
+    networks: [avenza]
+
+  web:
+    container_name: avenza-web
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      args:
+        # Baked into the browser bundle and its security policy at build time.
+        NEXT_PUBLIC_API_URL: https://${API_HOST:?}/api/v1
+    image: ${WEB_IMAGE:-avenza-web:latest}
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+    # No writable volume: no next/image optimiser and no ISR, so nothing writes
+    # to .next/cache at run time. Re-check before adding either.
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    <<: *app-hardening
+    networks: [avenza]
+
+  caddy:
+    container_name: avenza-caddy
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [api, web]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_HOST: ${APP_HOST:?}
+      API_HOST: ${API_HOST:?}
+      ACME_EMAIL: ${ACME_EMAIL:?}
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+    networks: [avenza]
+
+volumes:
+  pg_data:
+  redis_data:
+  minio_data:
+  api_var:
+  caddy_data:
+  caddy_config:
+
+networks:
+  avenza:
+    name: avenza
+    driver: bridge

@@ -1,0 +1,122 @@
+.table {
+  min-width: 680px;
+}
+
+.hierarchyCell {
+  position: relative;
+  min-width: 300px;
+  --tree-step: 32px;
+  --tree-line: color-mix(in srgb, var(--pr-text-muted) 55%, var(--pr-border));
+}
+
+/* Indent the contents, not the td: global .pr-td padding overrides utilities. */
+.node {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  width: 100%;
+  text-align: start;
+}
+
+.node > svg, .disclosureSpace {
+  flex-shrink: 0;
+}
+
+.disclosureSpace {
+  width: 16px;
+  height: 16px;
+}
+
+.manager {
+  padding-inline-start: var(--tree-step);
+}
+
+.rep {
+  padding-inline-start: calc(var(--tree-step) * 2);
+}
+
+.group {
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.group:hover:not(:disabled) .label {
+  color: var(--pr-brand-600);
+}
+
+.group:focus-visible {
+  outline: 2px solid var(--pr-brand-500);
+  outline-offset: 4px;
+}
+
+.group:disabled {
+  cursor: default;
+}
+
+.nodeIcon {
+  color: var(--pr-text-secondary);
+}
+
+.territory .nodeIcon {
+  color: var(--pr-brand-600);
+}
+
+.label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.count {
+  display: inline-block;
+  margin-inline-start: 8px;
+  font-size: var(--pr-text-xs);
+  font-weight: 400;
+  color: var(--pr-text-muted);
+}
+
+.branches {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.territoryBranch {
+  inset-inline-start: calc(var(--pr-pad-cell-x) + 8px);
+}
+
+.managerBranch {
+  inset-inline-start: calc(var(--pr-pad-cell-x) + var(--tree-step) + 8px);
+}
+
+.branch, .trunk, .stem {
+  position: absolute;
+  border-inline-start: 1px solid var(--tree-line);
+}
+
+.branch, .trunk {
+  top: -1px;
+  bottom: -1px;
+}
+
+.branch::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  border-top: 1px solid var(--tree-line);
+}
+
+.branch.last {
+  bottom: 50%;
+}
+
+.branch.last::after {
+  top: 100%;
+}
+
+.stem {
+  top: calc(50% + 12px);
+  bottom: -1px;
+}

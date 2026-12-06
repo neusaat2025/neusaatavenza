@@ -1,0 +1,9 @@
+{
+  "generator": "Built-in image_gen",
+  "purpose": "Decorative dashboard scenery; no operational or geographic claims",
+  "prompt": "Use case: illustration-story. Asset type: wide decorative banner background for Avenza pharmaceutical field-force dashboard. Generate an original sophisticated softly painted digital landscape: layered teal and sage Indian countryside hills, a quiet winding road at the right lower edge, distant mountains and soft sky, warm morning haze. Panoramic 3:1 composition, pale cyan nearly empty left two thirds for live UI text, richer emerald landscape detail on right third, restrained premium editorial illustration. No people, animals, vehicles, buildings, maps, map pins, text, numbers, icons, logos, UI or borders. No hard black outlines. This is scenery only; interface and existing character will be overlaid in code. Opaque background.",
+  "assets": [
+    "apps/web/public/dashboard/field-pulse-scenery.webp",
+    "apps/mobile/assets/dashboard/field-pulse-scenery.webp"
+  ]
+}

@@ -81,11 +81,16 @@ export async function buildRateLimitRedis(): Promise<IORedis | undefined> {
   let client: IORedis | undefined;
   try {
     client = new IORedis(url, {
+      // Connect explicitly: with the offline queue off, a command sent before
+      // the connection is open fails at once, which made a healthy Redis look
+      // unreachable on start-up.
+      lazyConnect: true,
       enableOfflineQueue: false,
       connectTimeout: 1000,
       maxRetriesPerRequest: 0,
       retryStrategy: () => null, // don't auto-reconnect on failure
     });
+    await client.connect();
     await client.ping();
     // Suppress future connection errors so a Redis blip doesn't crash the server.
     let logged = false;

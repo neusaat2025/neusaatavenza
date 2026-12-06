@@ -8,12 +8,24 @@ ROOT_DIR="${APP_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 COMPOSE_FILE="${COMPOSE_FILE:-$ROOT_DIR/docker-compose.prod.yml}"
 ENV_FILE="${ENV_FILE:-$ROOT_DIR/.env}"
 
-if [[ -f "$ENV_FILE" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "$ENV_FILE"
-  set +a
-fi
+# Read .env as KEY=value lines, the way Docker Compose does, rather than as a
+# shell script: values such as SMTP_FROM=Name <addr@domain> are not valid bash.
+# Variables already set in the environment win.
+load_env_file() {
+  local line key value
+  local skip='^[[:space:]]*(#|$)'
+  local pair='^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$'
+  local dq='^"(.*)"$' sq="^'(.*)'\$"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ $skip ]] && continue
+    [[ "$line" =~ $pair ]] || continue
+    key="${BASH_REMATCH[2]}"; value="${BASH_REMATCH[3]}"
+    if [[ "$value" =~ $dq || "$value" =~ $sq ]]; then value="${BASH_REMATCH[1]}"; fi
+    [[ -n "${!key+x}" ]] || export "$key=$value"
+  done < "$1"
+}
+if [[ -f "$ENV_FILE" ]]; then load_env_file "$ENV_FILE"; fi
 
 : "${POSTGRES_USER:?POSTGRES_USER is not set}"
 : "${POSTGRES_DB:?POSTGRES_DB is not set}"

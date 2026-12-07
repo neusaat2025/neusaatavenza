@@ -37,6 +37,9 @@ import {
 } from "../services/platform/plans.service.js";
 import { startCompanyExport, writeCompanyExport } from "../services/platform/company-export.service.js";
 import { deleteCompany } from "../services/platform/company-delete.service.js";
+import { startSupportSession } from "../services/platform/support-session.service.js";
+import { DEMO_LOGINS, demoCompanyEnabled, demoPassword, findDemoCompany, resetDemoCompany } from "../services/demo/build-demo-company.js";
+import { recordPlatformAudit } from "../services/platform/audit.js";
 
 // Compared against when the email is unknown, so response time does not reveal
 // whether an account exists.
@@ -180,6 +183,34 @@ export const platformRoutes: FastifyPluginAsync = async (app) => {
       }
     });
   }
+
+  // The shared demo company for prospects (services/demo/build-demo-company.ts).
+  app.get("/demo", guard, async () => {
+    const tenant = await findDemoCompany(prisma).catch(() => null);
+    return { tenant: tenant ? { id: tenant.id, name: tenant.name } : null, logins: DEMO_LOGINS, nightlyReset: demoCompanyEnabled() };
+  });
+
+  app.post("/demo/reset", guard, async (req, reply) => {
+    try {
+      const built = await resetDemoCompany(prisma, demoPassword(), () => {});
+      await recordPlatformAudit(prisma, { adminId: req.platformAdmin!.id, tenantId: built.tenantId, action: "demo.reset", entity: "tenant", entityId: built.tenantId });
+      return { tenant: { id: built.tenantId, name: "Demo Pharma" }, logins: DEMO_LOGINS };
+    } catch (err) {
+      return reply.code(409).send({ error: "DEMO_RESET_FAILED", message: (err as Error).message });
+    }
+  });
+
+  // Open the company as "Neusaat Support": a one-hour company-owner session,
+  // recorded only here (services/platform/support-session.service.ts).
+  app.post("/tenants/:id/support-session", guard, async (req, reply) => {
+    try {
+      const id = (req.params as { id: string }).id;
+      const sign = (payload: object, options: { expiresIn: number }) => app.jwt.sign(payload as never, options);
+      return await startSupportSession(sign, req.platformAdmin!.id, id, { ip: req.ip, userAgent: req.headers["user-agent"] });
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
 
   // Deletes the organisation and everything it owns, for good. Only once it is
   // suspended or expired, with its code typed to confirm and a reason.

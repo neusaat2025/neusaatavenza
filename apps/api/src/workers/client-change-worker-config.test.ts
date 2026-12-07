@@ -46,7 +46,11 @@ describe("production deployment of the API and its worker", () => {
 
   it("migrates before it restarts the API, worker and web app", () => {
     const migrate = deploy.indexOf("migrate deploy");
-    const restart = deploy.indexOf("up -d --remove-orphans api worker web");
+    // The services come from APP_SERVICES: api, worker and web, plus the
+    // bundled Caddy unless the server already has a proxy (PROXY_NETWORK).
+    expect(deploy).toContain("APP_SERVICES=(api worker web caddy)");
+    expect(deploy).toContain("APP_SERVICES=(api worker web)");
+    const restart = deploy.indexOf('up -d --remove-orphans "${APP_SERVICES[@]}"');
     expect(migrate).toBeGreaterThan(-1);
     expect(restart).toBeGreaterThan(migrate);
     expect(deploy.indexOf("scripts/ops/backup.sh")).toBeLessThan(migrate);

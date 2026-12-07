@@ -18,6 +18,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { useSearchStore } from "@/stores/searchStore";
 import { fetchEffectivePermissions } from "@/lib/api";
 import { RenewalBanner } from "@/components/layout/RenewalBanner";
+import { SupportBanner } from "@/components/layout/SupportBanner";
 import { useRenewalStore } from "@/stores/renewalStore";
 import { usePlanStore } from "@/stores/planStore";
 import { isAiPage, planBlockFor } from "@/lib/nav";
@@ -139,6 +140,7 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
           className="flex-1 min-w-0 outline-none"
         >
           <div className="pr-shell-grid pr-shell-content">
+            <SupportBanner />
             <RenewalBanner />
             <PageTransition>
               {planBlock ? (

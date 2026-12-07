@@ -4,7 +4,8 @@
  *  - Single retry on 401 via /auth/refresh
  *  - Typed ApiError on every failure
  */
-import { useAuthStore } from "@/stores/authStore";
+import { useAuthStore, type AuthUser } from "@/stores/authStore";
+import { isSupportTab, readSupportSession } from "@/lib/supportSession";
 
 function resolveBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_API_URL ?? process.env.NEXT_PUBLIC_API_BASE;
@@ -77,6 +78,8 @@ let companyInactive = false;
 const signInPage = () => (companyInactive ? "/login?inactive=1" : "/login");
 
 async function requestRefresh(): Promise<string | null> {
+  // A Neusaat Support session never renews; it ends with its one-hour token.
+  if (isSupportTab()) return null;
   try {
     const res = await fetch(`${BASE_URL}/auth/refresh`, {
       method: "POST",
@@ -134,6 +137,12 @@ function isAuthRoute(path: string): boolean {
 export async function ensureAccessToken(path: string): Promise<string | null> {
   const state = useAuthStore.getState();
   if (state.accessToken) return state.accessToken;
+  // A support tab after a reload: its token and user are in sessionStorage.
+  const support = readSupportSession();
+  if (support?.user) {
+    state.setSession(support.user as AuthUser, support.token);
+    return support.token;
+  }
   if (!state.user || isAuthRoute(path)) return null;
   return refreshAccessToken();
 }
@@ -220,6 +229,11 @@ export async function api<T = unknown>(path: string, opts: ApiOpts = {}): Promis
     const fresh = await refreshAccessToken();
     if (fresh) return api<T>(path, { ...opts, _retried: true });
     // Refresh failed — clear session
+    if (typeof window !== "undefined" && isSupportTab()) {
+      useAuthStore.getState().clear();
+      if (!window.location.pathname.startsWith("/support-ended")) window.location.href = "/support-ended";
+      throw new ApiError("unauthorized", "Support session ended", 401);
+    }
     if (typeof window !== "undefined") {
       useAuthStore.getState().clear();
       if (!window.location.pathname.startsWith("/login")) {

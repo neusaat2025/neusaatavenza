@@ -1,7 +1,8 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { isSupportTab } from "@/lib/supportSession";
 
 export type Role = "super_admin" | "admin" | "manager" | "mr" | "employee";
 
@@ -52,6 +53,9 @@ function cookieSuffix(): string {
  */
 function writeCookie(token: string | null) {
   if (typeof document === "undefined") return;
+  // A Neusaat Support tab sets the hint so the router lets it in, but never
+  // removes it: that would sign the admin's other tabs out.
+  if (!token && isSupportTab()) return;
   if (token) {
     document.cookie = `pr_at=${token}; Max-Age=900; ${cookieSuffix()}`;
     document.cookie = `pr_sess=1; Max-Age=${SESSION_HINT_MAX_AGE}; ${cookieSuffix()}`;
@@ -60,6 +64,12 @@ function writeCookie(token: string | null) {
     document.cookie = `pr_sess=; Max-Age=0; ${cookieSuffix()}`;
   }
 }
+
+const sharedSignInStorage: StateStorage = {
+  getItem: (name) => (typeof window === "undefined" || isSupportTab() ? null : window.localStorage.getItem(name)),
+  setItem: (name, value) => { if (typeof window !== "undefined" && !isSupportTab()) window.localStorage.setItem(name, value); },
+  removeItem: (name) => { if (typeof window !== "undefined" && !isSupportTab()) window.localStorage.removeItem(name); },
+};
 
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -78,6 +88,9 @@ export const useAuthStore = create<AuthState>()(
     {
       name: "pr_auth",
       partialize: (state) => ({ user: state.user, accessToken: null }),
+      // localStorage is shared by every tab; a support tab keeps its user in
+      // sessionStorage instead (lib/supportSession.ts) and must not overwrite it.
+      storage: createJSONStorage(() => sharedSignInStorage),
     },
   ),
 );

@@ -1,0 +1,55 @@
+// The production demo company: built from nothing, rebuilt over itself, with
+// working logins and current data; a non-demo company is never touched.
+import bcrypt from "bcryptjs";
+import { beforeAll, describe, expect, it } from "vitest";
+
+const url = process.env.SAAS_INTEGRATION_DATABASE_URL;
+
+// A full build takes several seconds.
+describe.skipIf(!url)("demo company (real database)", { timeout: 120_000 }, async () => {
+  process.env.DATABASE_URL = url;
+  const { prisma } = await import("../db.js");
+  const { seedCatalogue } = await import("../services/entitlements/seed.js");
+  const { DEMO_LOGINS, DEMO_SLUG, resetDemoCompany } = await import("../services/demo/build-demo-company.js");
+  const { istToday } = await import("../services/demo/demo-hr.js");
+  // In beforeAll: a skipped describe still runs its body to collect the tests.
+  beforeAll(() => seedCatalogue(prisma, () => {}));
+  const password = "DemoPass#2026";
+  const quiet = () => {};
+
+  it("refuses to delete a company that only shares the demo code", async () => {
+    const other = await prisma.tenant.create({ data: { name: "Not a demo", slug: DEMO_SLUG } });
+    await expect(resetDemoCompany(prisma, password, quiet)).rejects.toThrow(/not the demo company/);
+    expect(await prisma.tenant.findUnique({ where: { id: other.id } })).not.toBeNull();
+    await prisma.tenant.delete({ where: { id: other.id } });
+  });
+
+  it("builds the demo with working logins and last month paid", async () => {
+    const built = await resetDemoCompany(prisma, password, quiet);
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: built.tenantId }, include: { plan: true } });
+    expect(tenant.plan?.key).toBe("enterprise");
+    expect((tenant.settings as { demo?: boolean }).demo).toBe(true);
+    for (const login of DEMO_LOGINS) {
+      const user = await prisma.user.findUniqueOrThrow({ where: { email: login.email } });
+      expect(user.tenantId).toBe(tenant.id);
+      expect(await bcrypt.compare(password, user.passwordHash)).toBe(true);
+    }
+    const today = istToday();
+    const last = new Date(`${today.slice(0, 7)}-01T00:00:00Z`); last.setUTCMonth(last.getUTCMonth() - 1);
+    expect(built.payroll).toMatchObject({ month: last.getUTCMonth() + 1, year: last.getUTCFullYear(), problems: [] });
+    expect(await prisma.hrPayroll.count({ where: { tenantId: tenant.id, status: "paid" } })).toBe(8);
+    expect(await prisma.fieldDaySession.count({ where: { tenantId: tenant.id } })).toBe(4);
+    expect(await prisma.hrAttendance.count({ where: { tenantId: tenant.id, date: { gte: new Date(`${today.slice(0, 7)}-01`) } } })).toBeGreaterThan(0);
+    expect(await prisma.hrLeaveRequest.count({ where: { tenantId: tenant.id, status: "pending" } })).toBe(2);
+  });
+
+  it("rebuilds over itself: a visitor's change is gone and the logins still work", async () => {
+    const first = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });
+    await prisma.tenant.update({ where: { id: first.id }, data: { name: "Changed by a visitor" } });
+    const again = await resetDemoCompany(prisma, password, quiet);
+    expect(again.tenantId).not.toBe(first.id);
+    expect(await prisma.tenant.findUnique({ where: { id: first.id } })).toBeNull();
+    expect((await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } })).name).toBe("Demo Pharma");
+    expect(await prisma.user.count({ where: { tenantId: again.tenantId } })).toBeGreaterThanOrEqual(DEMO_LOGINS.length);
+  });
+});

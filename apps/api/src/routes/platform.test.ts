@@ -346,3 +346,58 @@ describe("platform admins", () => {
     await app.close();
   });
 });
+
+describe("open a company as Neusaat Support", () => {
+  it("needs a platform admin token; a company token is refused", async () => {
+    const app = await build();
+    expect((await app.inject({ method: "POST", url: "/api/v1/platform/tenants/t1/support-session" })).statusCode).toBe(401);
+    const tenantToken = app.jwt.sign({ sub: "u1", tenantId: "t1", role: "super_admin" });
+    expect((await app.inject({ method: "POST", url: "/api/v1/platform/tenants/t1/support-session", headers: auth(tenantToken) })).statusCode).toBe(401);
+  });
+
+  it("returns a one-hour company token for the hidden support user", async () => {
+    const app = await build();
+    const token = await login(app);
+    m.prisma.tenant.findUnique.mockResolvedValue({ id: "t1", name: "Acme" });
+    m.prisma.user.findFirst.mockResolvedValue({ id: "sup1", name: "Neusaat Support" });
+    const res = await app.inject({ method: "POST", url: "/api/v1/platform/tenants/t1/support-session", headers: auth(token) });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    const claims = app.jwt.verify<{ sub: string; tenantId: string; role: string; support: { adminId: string }; exp: number; iat: number }>(body.accessToken);
+    expect(claims).toMatchObject({ sub: "sup1", tenantId: "t1", role: "super_admin", support: { adminId: "a1" } });
+    expect(claims.exp - claims.iat).toBe(3600);
+    expect(body.tenant).toEqual({ id: "t1", name: "Acme" });
+    expect(m.prisma.platformAuditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "support_session.start", adminId: "a1", tenantId: "t1" }) });
+  });
+
+  it("answers 404 for an unknown company", async () => {
+    const app = await build();
+    const token = await login(app);
+    m.prisma.tenant.findUnique.mockResolvedValue(null);
+    expect((await app.inject({ method: "POST", url: "/api/v1/platform/tenants/nope/support-session", headers: auth(token) })).statusCode).toBe(404);
+  });
+});
+
+describe("demo company in the console", () => {
+  it("lists the demo logins for platform admins only", async () => {
+    const app = await build();
+    expect((await app.inject({ method: "GET", url: "/api/v1/platform/demo" })).statusCode).toBe(401);
+    const token = await login(app);
+    m.prisma.tenant.findUnique.mockResolvedValue({ id: "d1", name: "Demo Pharma", settings: { demo: true } });
+    const res = await app.inject({ method: "GET", url: "/api/v1/platform/demo", headers: auth(token) });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().tenant).toEqual({ id: "d1", name: "Demo Pharma" });
+    expect(res.json().logins.map((l: { email: string }) => l.email)).toContain("owner@demo.avenza.test");
+  });
+
+  it("refuses a reset when the server has no demo password", async () => {
+    const app = await build();
+    const token = await login(app);
+    const saved = process.env.DEMO_PASSWORD;
+    delete process.env.DEMO_PASSWORD;
+    const res = await app.inject({ method: "POST", url: "/api/v1/platform/demo/reset", headers: auth(token) });
+    if (saved !== undefined) process.env.DEMO_PASSWORD = saved;
+    expect(res.statusCode).toBe(409);
+    expect(res.json().message).toMatch(/DEMO_PASSWORD/);
+  });
+});

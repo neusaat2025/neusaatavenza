@@ -131,7 +131,8 @@ export async function entitlementGuard(req: FastifyRequest, reply: FastifyReply)
   const entitlements = await getTenantEntitlements(tenantId);
   if (!entitlements) return;
 
-  if (entitlements.status === "suspended" || entitlements.status === "expired") {
+  // A Neusaat Support session may enter a paused company, to help it renew or export.
+  if ((entitlements.status === "suspended" || entitlements.status === "expired") && !req.user?.support) {
     return reply.code(403).send({
       error: "TENANT_INACTIVE",
       code: "TENANT_INACTIVE",

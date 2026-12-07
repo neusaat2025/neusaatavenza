@@ -24,11 +24,11 @@ const live = (blocked: string[] = []) => ({
   blockedModules: new Set(blocked),
 });
 
-async function buildApp(opts: { auth?: boolean } = {}) {
+async function buildApp(opts: { auth?: boolean; user?: object } = {}) {
   const app = Fastify();
   app.decorateRequest("jwtVerify", async function (this: any) {
     if (opts.auth === false) throw new Error("no token");
-    this.user = { tenantId: "t1", sub: "u1", role: "admin" };
+    this.user = opts.user ?? { tenantId: "t1", sub: "u1", role: "admin" };
   });
   app.addHook("preHandler", entitlementGuard);
   const handler = async () => ({ ok: true });
@@ -120,5 +120,26 @@ describe("entitlementGuard", () => {
     const app = await buildApp();
     expect((await app.inject({ method: "GET", url: "/api/v1/orders" })).statusCode).toBe(200);
     await app.close();
+  });
+});
+
+// A platform admin helps suspended or expired companies too (to renew, to export).
+describe("Neusaat Support sessions", () => {
+  beforeEach(() => getEntitlementsMock.mockReset());
+
+  it("enter a suspended or expired company; its own users still cannot", async () => {
+    for (const status of ["suspended", "expired"] as const) {
+      getEntitlementsMock.mockResolvedValue({ status, blockedModules: new Set() });
+      const support = await buildApp({ user: { tenantId: "t1", sub: "sup1", role: "super_admin", support: { adminId: "a1", sessionId: "s1" } } });
+      expect((await support.inject({ method: "GET", url: "/api/v1/dashboard" })).statusCode).toBe(200);
+      const owner = await buildApp({ user: { tenantId: "t1", sub: "u1", role: "super_admin" } });
+      expect((await owner.inject({ method: "GET", url: "/api/v1/dashboard" })).statusCode).toBe(403);
+    }
+  });
+
+  it("still respect the plan's modules", async () => {
+    getEntitlementsMock.mockResolvedValue({ status: "active", blockedModules: new Set(["orders"]) });
+    const support = await buildApp({ user: { tenantId: "t1", sub: "sup1", role: "super_admin", support: { adminId: "a1", sessionId: "s1" } } });
+    expect((await support.inject({ method: "GET", url: "/api/v1/orders" })).statusCode).toBe(403);
   });
 });

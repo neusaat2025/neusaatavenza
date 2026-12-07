@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, Plus } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { DemoCompanyCard } from "@/components/platform/DemoCompanyCard";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -41,6 +42,8 @@ export default function TenantsPage() {
         description="Every company on Neusaat Avenza. Create one, change its plan and seats, or switch features on and off."
         actions={<Button onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Create organisation</Button>}
       />
+
+      <DemoCompanyCard />
 
       <div className="grid gap-3 sm:grid-cols-2">
         {([

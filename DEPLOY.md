@@ -152,6 +152,10 @@ Caddy shared by several apps), do not let Avenza's Caddy take ports 80 and 443:
 3. Both DNS names must point straight at the server (with Cloudflare: "DNS
    only"), so the proxy can get the certificates.
 
+### Demo company (optional)
+
+Set `DEMO_COMPANY=1` and `DEMO_PASSWORD` in `.env` to keep a shared demo company that is rebuilt every night. See docs/saas/operator-runbook.md, "Demo company for prospects".
+
 ## 5. Releasing a new version
 
 On GitHub: publish a release (tag such as `v1.4.0`), or run the **Deploy

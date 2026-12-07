@@ -2,9 +2,11 @@ import "@fastify/jwt";
 import type { FastifyRequest, FastifyReply } from "fastify";
 
 declare module "@fastify/jwt" {
+  /** Present only on a platform admin's "Neusaat Support" session (services/platform/support-session.service.ts). */
+  type SupportClaim = { adminId: string; sessionId: string };
   interface FastifyJWT {
-    payload: { sub: string; tenantId: string; role: "super_admin" | "admin" | "manager" | "mr" | "employee"; typ?: string; accessMode?: "full" | "restricted" | "denied" };
-    user: { sub: string; tenantId: string; role: "super_admin" | "admin" | "manager" | "mr" | "employee" };
+    payload: { sub: string; tenantId: string; role: "super_admin" | "admin" | "manager" | "mr" | "employee"; typ?: string; accessMode?: "full" | "restricted" | "denied"; support?: SupportClaim };
+    user: { sub: string; tenantId: string; role: "super_admin" | "admin" | "manager" | "mr" | "employee"; support?: SupportClaim };
   }
 }
 

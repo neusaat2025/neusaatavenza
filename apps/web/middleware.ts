@@ -22,7 +22,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // Public route prefixes that must remain reachable without a session.
 // /platform has its own client-side session (see app/platform/layout.tsx), separate from tenant users.
-const PUBLIC_PREFIXES = ["/login", "/setup", "/welcome", "/doctor", "/platform", "/reset-password", "/forgot-password", "/careers"];
+const PUBLIC_PREFIXES = ["/login", "/setup", "/welcome", "/doctor", "/platform", "/reset-password", "/forgot-password", "/careers", "/support-session", "/support-ended"];
 
 function isPublic(pathname: string): boolean {
   if (pathname === "/") return true;

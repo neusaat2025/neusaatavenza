@@ -11,6 +11,7 @@ import nodemailer from 'nodemailer';
 import { prisma } from '../db.js';
 import { enqueueAudit } from '../queues.js';
 import { hrFromAddress } from "../lib/mail-from.js";
+import { sendFiltered } from '../lib/mail-transport.js';
 
 const STORE_ROOT = process.env.HR_REPORT_DIR ?? path.resolve(process.cwd(), 'var', 'hr-reports');
 
@@ -151,7 +152,7 @@ export class HrReportService {
     if (hrEmail) {
       const tx = await getTransport();
       if (tx) {
-        await tx.sendMail({
+        await sendFiltered(tx, {
           from: hrFromAddress(),
           to: hrEmail,
           subject: `[Neusaat Avenza] Integrity review escalation - ${caseId}`,

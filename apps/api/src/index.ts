@@ -224,7 +224,9 @@ if (requestedMetricsWithoutToken()) {
 // client, so there is zero latency impact. An in-memory throttle prevents
 // a DB check on every request; the actual sync only runs when the configured
 // interval has elapsed. No cron daemon required — works in any Docker setup.
-app.addHook("onResponse", (req, reply) => {
+// Async on purpose: a plain (req, reply) hook that never calls done() stalls
+// every onResponse hook after it (the sync ledger and the support record).
+app.addHook("onResponse", async (req, reply) => {
   const tenantId = req.user?.tenantId;
   if (tenantId && reply.statusCode < 400 && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)
     && !req.url.includes('/diagnostics/') && !req.url.includes('/evidence')) invalidateRoleDashboard(tenantId);
@@ -245,7 +247,15 @@ const syncModuleBySegment: Record<string, string> = {
 
 // Record successful web and mobile mutations in one ordered ledger so offline
 // clients receive changes regardless of which client performed the edit.
+//
+// OFF unless MOBILE_SYNC_RESPONSE_LEDGER=1. A stalled hook before it meant this
+// never ran in any release (found 2026-12-07), and it copies whole request
+// bodies into a feed (/mobile/sync/changes) that every user with read access to
+// the module receives: other people's expense claims, user details from /admin.
+// Review what each module may expose before switching it on. Client changes
+// write their own, scoped entries (services/client-changes.service.ts).
 app.addHook("onResponse", async (req, reply) => {
+  if (process.env.MOBILE_SYNC_RESPONSE_LEDGER !== "1") return;
   if (!["POST", "PATCH", "PUT", "DELETE"].includes(req.method) || reply.statusCode >= 400) return;
   const tenantId = req.user?.tenantId;
   if (!tenantId || req.url.includes("/mobile/sync/")) return;
@@ -448,6 +458,9 @@ app.addHook("preHandler", warehouseGuard);
 app.addHook("preHandler", rbacGuard);
 const { clientReferenceGuard } = await import("./middleware/client-reference.middleware.js");
 app.addHook("preHandler", clientReferenceGuard);
+// Changes made as "Neusaat Support" are recorded in the platform audit log only.
+const { recordSupportRequest } = await import("./services/platform/support-session.service.js");
+app.addHook("onResponse", async (req, reply) => recordSupportRequest(req as never, reply));
 
 app.get("/health", async () => ({ ok: true, ts: Date.now() }));
 app.get("/healthz", async () => ({ ok: true, ts: Date.now() }));

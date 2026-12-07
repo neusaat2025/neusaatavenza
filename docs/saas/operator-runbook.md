@@ -87,3 +87,20 @@ LOAD_CHECK_DATABASE_URL=postgresql://…/avenza_load_scratch npx tsx scripts/loa
 ```
 
 It builds a company of that many reps (plus managers and office staff) and times the leave screens and reports. Results from 2026-12-05 are in `launch-plan.md`, Step 5.
+
+## Demo company for prospects
+
+One shared company, "Demo Pharma" (code `demo`, Enterprise plan), on the same production server, API, web app and mobile app as everyone else. The worker deletes and rebuilds it every night at 02:30 India time, with dates around today, so whatever visitors change is gone the next morning.
+
+- Switch it on: in the server `.env`, `DEMO_COMPANY=1` and `DEMO_PASSWORD=<the password to share>`, then deploy. The first worker start builds it if it is missing.
+- The logins to share are on the platform console's Organisations page (owner, HR, manager, two reps, office staff, all `@demo.avenza.test`). The password is `DEMO_PASSWORD`; it is not shown in the console.
+- Rebuild now: **Reset now** on that card, or `docker compose -f docker-compose.prod.yml --env-file .env run --rm --no-deps api node dist/cli/demo-company.js reset`.
+- Only a company marked as the demo (`settings.demo`) is ever deleted; a real company with the code `demo` is refused. Email is never sent to the demo addresses (reserved `.test` domain).
+
+## Opening a company as Neusaat Support
+
+On a company's page in the platform console, **Open as Neusaat Support** opens that company in a new tab as its owner, for one hour, with a banner showing the company and when the session ends.
+
+- Changes made there show "Neusaat Support" as the actor. The support account never appears in the company's users, counts, seats, pickers or notifications, and cannot sign in with a password.
+- The company's own audit log records nothing. The platform audit log records the visit (`Opened as Neusaat Support`) and every change (`Change as Neusaat Support`, with method, path and result), per platform admin.
+- It also works for suspended or expired companies, so you can help them renew or export. The session cannot be extended; open the company again after an hour.

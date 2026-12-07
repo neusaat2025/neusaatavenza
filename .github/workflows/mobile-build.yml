@@ -48,8 +48,7 @@ jobs:
         run: |
           # `.env` is a bundled asset and git-ignored; the template has no secrets.
           cp .env.example .env
-          # A release must name its API: the app has no built-in production address.
-          test -n "$MOBILE_API_BASE" || { echo "Set the MOBILE_API_BASE secret"; exit 1; }
+          # MOBILE_API_BASE is optional: release builds default to https://api.avenza.neusaat.com/api/v1.
           # The Neusaat Avenza Firebase project (com.neusaat.avenza). Without it the
           # build still works, with no push notifications.
           if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > android/app/google-services.json; fi
@@ -107,8 +106,7 @@ jobs:
         run: |
           # `.env` is a bundled asset and git-ignored; the template has no secrets.
           cp .env.example .env
-          # A release must name its API: the app has no built-in production address.
-          test -n "$MOBILE_API_BASE" || { echo "Set the MOBILE_API_BASE secret"; exit 1; }
+          # MOBILE_API_BASE is optional: release builds default to https://api.avenza.neusaat.com/api/v1.
 
       - run: flutter pub get
       - run: flutter analyze

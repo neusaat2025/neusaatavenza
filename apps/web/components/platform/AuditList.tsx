@@ -17,11 +17,16 @@ const LABEL: Record<string, string> = {
   admin_updated: "Platform admin changed",
   invite_resent: "Invitation resent",
   feature_request: "Feature request",
+  "support_session.start": "Opened as Neusaat Support",
+  "support_session.request": "Change as Neusaat Support",
+  "demo.reset": "Demo company rebuilt",
 };
 
 /** Short, human summary of what changed, built from the stored before/after. */
-function summary(r: AuditRow): string {
+export function auditSummary(r: Pick<AuditRow, "action" | "after" | "entityId" | "reason">): string {
   const after = (r.after ?? {}) as Record<string, unknown>;
+  if (r.action === "support_session.start") return `One hour, until ${typeof after.expiresAt === "string" ? fmtDateTime(after.expiresAt) : "?"}`;
+  if (r.action === "support_session.request") return `${after.method ?? ""} ${after.path ?? ""} → ${after.status ?? ""}`;
   if (r.action === "feature_request") return String(after.message ?? "");
   if (r.action === "feature_changed") {
     const state = (after.state as string | undefined) ?? (after.follows ? "follows plan" : "");
@@ -50,7 +55,7 @@ export function AuditList({ rows, showTenant = true }: { rows: AuditRow[]; showT
           {rows.map((r) => (
             <tr key={r.id} className="border-b align-top last:border-0" style={{ borderColor: "var(--pr-border)" }}>
               <td className="whitespace-nowrap px-4 py-3">{fmtDateTime(r.createdAt)}</td>
-              <td className="px-4 py-3"><div className="font-medium">{LABEL[r.action] ?? r.action}</div><div className="text-xs" style={{ color: "var(--pr-text-secondary)" }}>{summary(r)}</div></td>
+              <td className="px-4 py-3"><div className="font-medium">{LABEL[r.action] ?? r.action}</div><div className="text-xs" style={{ color: "var(--pr-text-secondary)" }}>{auditSummary(r)}</div></td>
               {showTenant && <td className="px-4 py-3">{r.tenantId ? <Link className="hover:underline" href={`/platform/tenants/${r.tenantId}`}>{r.tenantName ?? r.tenantId}</Link> : "—"}</td>}
               <td className="px-4 py-3">{r.admin?.name ?? (r.action === "feature_request" ? "Customer admin" : "—")}</td>
             </tr>

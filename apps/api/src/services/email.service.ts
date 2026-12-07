@@ -1,4 +1,5 @@
 import nodemailer, { type Transporter } from "nodemailer";
+import { sendFiltered } from "../lib/mail-transport.js";
 
 let _transport: Transporter | null = null;
 
@@ -27,7 +28,7 @@ export const EmailService = {
    * body is assembled from live data and a template would only be a wrapper.
    */
   async send(opts: { to: string; subject: string; text: string; html?: string }): Promise<void> {
-    await getTransport().sendMail({
+    await sendFiltered(getTransport(), {
       from: FROM,
       to: opts.to,
       subject: opts.subject,
@@ -37,7 +38,7 @@ export const EmailService = {
   },
 
   async sendPasswordReset(to: string, name: string, resetUrl: string): Promise<void> {
-    await getTransport().sendMail({
+    await sendFiltered(getTransport(), {
       from: FROM,
       to,
       subject: "Reset your Neusaat Avenza password",
@@ -59,7 +60,7 @@ export const EmailService = {
   ): Promise<void> {
     const label = decision === "approved" ? "Approved ✅" : "Rejected ❌";
     const body = comment ? `\n\nReviewer comment: ${comment}` : "";
-    await getTransport().sendMail({
+    await sendFiltered(getTransport(), {
       from: FROM,
       to,
       subject: `DCR ${label} — ${date}`,

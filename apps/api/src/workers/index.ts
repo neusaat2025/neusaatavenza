@@ -15,6 +15,7 @@ import { startCleanupWorker } from "./cleanup.worker.js";
 import { startHrmsPayrollWorker } from "./hrms-payroll.worker.js";
 import { startFieldAttendanceWorker } from "./field-attendance.worker.js";
 import { startRenewalWorker } from "./renewal.worker.js";
+import { demoCompanyEnabled, startDemoResetWorker } from "./demo-reset.worker.js";
 import { observeWorkers, workerLog } from "../observability/worker.js";
 import { enforceProductionConfig } from "../lib/production-config.js";
 
@@ -33,6 +34,8 @@ const workers = [
   startHrmsPayrollWorker(),
   startFieldAttendanceWorker(),
   startRenewalWorker(),
+  // The shared demo company, rebuilt nightly; production only (DEMO_COMPANY=1).
+  ...(demoCompanyEnabled() ? [startDemoResetWorker()] : []),
 ];
 
 const observer = observeWorkers(workers);

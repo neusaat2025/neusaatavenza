@@ -13,6 +13,7 @@ import { TenantPlanTab } from "@/components/platform/TenantPlanTab";
 import { TenantFeaturesTab } from "@/components/platform/TenantFeaturesTab";
 import { TenantActionsTab } from "@/components/platform/TenantActionsTab";
 import { AuditList } from "@/components/platform/AuditList";
+import { OpenAsSupportButton } from "@/components/platform/OpenAsSupportButton";
 import { STATUS_TONE, fmtDate, platformApi, rupees, type TenantDetail } from "@/lib/platform";
 import { daysLeftText } from "@/lib/renewal";
 
@@ -53,7 +54,7 @@ export default function TenantDetailPage() {
         eyebrow={t.slug}
         title={t.name}
         description={`${t.plan?.name ?? "No plan (unrestricted)"} · created ${fmtDate(t.createdAt)}`}
-        actions={<Badge tone={STATUS_TONE[t.status]} withIcon>{t.status}</Badge>}
+        actions={<span className="inline-flex items-center gap-3"><OpenAsSupportButton tenantId={t.id} /><Badge tone={STATUS_TONE[t.status]} withIcon>{t.status}</Badge></span>}
       />
       <Tabs tabs={TABS} value={tab} onChange={setTab} aria-label="Organisation sections" />
 

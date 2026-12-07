@@ -22,7 +22,7 @@ All of these are done on the real server, in this order. Tick each one.
   - Then `… pilot-rehearsal.ts teardown accounts.json` suspends, exports and deletes the companies. Delete `accounts.json` afterwards.
 
 **Mobile and documents**
-- [ ] Mobile release build made with the production API address (`--dart-define=API_BASE=https://API_HOST`) and the Neusaat Avenza Firebase project, and installed from the Play Console's internal testing track.
+- [ ] Mobile release build (it uses the production API, https://api.avenza.neusaat.com/api/v1, by default) and the Neusaat Avenza Firebase project, and installed from the Play Console's internal testing track.
 - [ ] The Neusaat Avenza logo is in place in the web app and the mobile app.
 - [ ] The terms of service and privacy policy have been reviewed by a lawyer and published. The privacy policy URL is in the Play Store listing.
 

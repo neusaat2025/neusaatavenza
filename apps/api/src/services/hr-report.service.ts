@@ -10,6 +10,7 @@ import PDFDocument from 'pdfkit';
 import nodemailer from 'nodemailer';
 import { prisma } from '../db.js';
 import { enqueueAudit } from '../queues.js';
+import { hrFromAddress } from "../lib/mail-from.js";
 
 const STORE_ROOT = process.env.HR_REPORT_DIR ?? path.resolve(process.cwd(), 'var', 'hr-reports');
 
@@ -146,12 +147,12 @@ export class HrReportService {
     await fs.writeFile(filePath, pdf);
 
     const hrEmail =
-      (tenant?.settings as { hr?: { email?: string } } | null)?.hr?.email ?? process.env.HR_DEFAULT_EMAIL;
+      (tenant?.settings as { hr?: { email?: string } } | null)?.hr?.email?.trim() || process.env.HR_DEFAULT_EMAIL?.trim();
     if (hrEmail) {
       const tx = await getTransport();
       if (tx) {
         await tx.sendMail({
-          from: process.env.HR_FROM_EMAIL ?? process.env.SMTP_FROM ?? 'Neusaat Avenza <noreply@localhost>',
+          from: hrFromAddress(),
           to: hrEmail,
           subject: `[Neusaat Avenza] Integrity review escalation - ${caseId}`,
           text:

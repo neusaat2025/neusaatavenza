@@ -34,6 +34,17 @@ describe("the catalogue", () => {
     expect(allReports().length).toBeGreaterThan(0);
   });
 
+  // Product rule: no "fraud" or "cheat" wording anywhere a user reads it
+  // (the mobile Reports list showed "Visit Integrity / Fraud Score", 2026-12-07).
+  it("never says fraud or cheat in a name, description or column", () => {
+    const offenders = allReports().flatMap((d) =>
+      [d.name, d.description, ...d.columns.map((c) => c.header)]
+        .filter((text) => /fraud|cheat/i.test(text))
+        .map((text) => `${d.id}: ${text}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+
   it("gives every report a unique id", () => {
     // `register` throws on a duplicate, so this mostly documents the rule — but
     // it also catches an id that differs only by case or a stray space.

@@ -52,7 +52,7 @@ async function userNames(ctx: ReportContext, ids: string[]): Promise<Map<string,
 
 export const visitIntegrityReport: ReportDefinition = {
   id: "visit_integrity",
-  name: "Visit Integrity / Fraud Score",
+  name: "Visit Integrity Score",
   description:
     "Visits scored by the integrity engine, with the flags raised and whether they were cleared.",
   category: "compliance",

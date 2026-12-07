@@ -16,6 +16,8 @@ import {
   EventType, EventRegStatus, MissedReason,
 } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { uploadFile } from "../../lib/storage.js";
+import { demoDeckPdf, demoSlidePng } from "./demo-files.js";
 
 let prisma: PrismaClient;
 
@@ -210,6 +212,14 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
     ["Bangalore", territories.slice(0, 2)],
     ["Chennai",   territories.slice(2, 4)],
   ]);
+  // A client's Headquarter: the territory whose box holds it, else the first
+  // in its city. Without one, reps (who see only their own) see no clients.
+  const territoryAt = (city: string, lat: number, lng: number) => {
+    const inCity = terrByCity.get(city) ?? territories;
+    const hit = inCity.find((t) => lat >= (t.latMin ?? Infinity) && lat < (t.latMax ?? -Infinity) && lng >= (t.lngMin ?? Infinity) && lng < (t.lngMax ?? -Infinity));
+    const t = hit ?? inCity[0]!;
+    return { territoryId: t.id, territory: t.name };
+  };
 
   // assign MRs to territories
   for (let i = 0; i < mrs.length; i++) {
@@ -219,6 +229,12 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
     await prisma.repTerritoryAssignment.create({
       data: { tenantId: tenant.id, repId: mrs[i]!.id, territoryId: terr.id, isPrimary: true },
     });
+    // Demo visits use doctors across the city, so each rep covers the whole city.
+    for (const other of (terrByCity.get(city) ?? []).filter((t) => t.id !== terr.id)) {
+      await prisma.repTerritoryAssignment.create({
+        data: { tenantId: tenant.id, repId: mrs[i]!.id, territoryId: other.id, isPrimary: false },
+      });
+    }
   }
 
   /* ─── PRINCIPALS ──────────────────────────────────────────────────────── */
@@ -411,6 +427,7 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
           tier: pick(TIERS),
           latitude: jitter(clinic.lat, 0.005),
           longitude: jitter(clinic.lng, 0.005),
+          ...territoryAt(clinic.city, clinic.lat, clinic.lng),
         },
       });
     }),
@@ -437,6 +454,7 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
           creditDays: 30,
           outstandingBalance: int(10000, 150000),
           latitude: s.lat, longitude: s.lng,
+          ...territoryAt(s.city, s.lat, s.lng),
         },
       }),
     ),
@@ -477,6 +495,7 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
           tier: pick([ChemistTier.A, ChemistTier.B, ChemistTier.C]),
           creditLimit: int(20000, 100000),
           latitude: c.lat, longitude: c.lng,
+          ...territoryAt(c.city, c.lat, c.lng),
         },
       }),
     ),
@@ -819,6 +838,23 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
   /* ─── DCRs ────────────────────────────────────────────────────────────── */
   console.log("[demo] DCRs…");
   console.log("[demo] e-detailing...");
+  // Real small files, so the library opens and the app's offline download works.
+  const demoFile = async (name: string, body: Buffer, contentType: string) => {
+    const key = `detailing/${tenant.id}/demo-${name}`;
+    await uploadFile({ key, body, contentType });
+    return key;
+  };
+  const files = {
+    heartguard: await demoFile("heartguard-evidence.pdf", demoDeckPdf("HeartGuard Plus: evidence summary", [
+      "Once-daily dosing for hypertension", "Outcome data from published studies", "Dosing and titration guide", "Safety profile and contraindications",
+    ]), "application/pdf"),
+    glucobalance: await demoFile("glucobalance-visual.png", await demoSlidePng("GlucoBalance: patient starter", [
+      "Take with the first meal of the day", "Check blood sugar as advised", "Review with your doctor after 4 weeks",
+    ]), "image/png"),
+    neurocare: await demoFile("neurocare-moa.pdf", demoDeckPdf("NeuroCare: how it works", [
+      "Mechanism of action in brief", "Who it is for", "Common questions from doctors",
+    ]), "application/pdf"),
+  };
   const detailingAssets = await Promise.all([
     prisma.detailingAsset.create({
       data: {
@@ -827,7 +863,7 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
         type: DetailingAssetType.deck,
         principalId: principals[0]!.id,
         productId: products[0]!.id,
-        s3Key: `demo/${tenant.id}/detailing/heartguard-evidence.pdf`,
+        s3Key: files.heartguard,
         version: 2,
       },
     }),
@@ -838,17 +874,17 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
         type: DetailingAssetType.image,
         principalId: principals[2]!.id,
         productId: products[3]!.id,
-        s3Key: `demo/${tenant.id}/detailing/glucobalance-visual.png`,
+        s3Key: files.glucobalance,
       },
     }),
     prisma.detailingAsset.create({
       data: {
         tenantId: tenant.id,
         title: "NeuroCare MOA Explainer",
-        type: DetailingAssetType.video,
+        type: DetailingAssetType.deck,
         principalId: principals[1]!.id,
         productId: products[5]!.id,
-        s3Key: `demo/${tenant.id}/detailing/neurocare-moa.mp4`,
+        s3Key: files.neurocare,
       },
     }),
   ]);
@@ -1105,7 +1141,7 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
   /* ─── ALERTS ──────────────────────────────────────────────────────────── */
   console.log("[demo] alerts…");
   const alertDefs = [
-    { type: "fraud_flag",    severity: "critical" as const, title: "High Fraud Score Detected",    body: "MR Ravi Kumar has 3 GPS anomalies this week." },
+    { type: "fraud_flag",    severity: "critical" as const, title: "Visits need a location review", body: "MR Ravi Kumar has 3 GPS anomalies this week." },
     { type: "dcr_overdue",   severity: "warning"  as const, title: "DCR Submission Overdue",       body: "5 DCRs pending approval for more than 48 hours." },
     { type: "target_alert",  severity: "info"     as const, title: "Monthly Target at 68%",        body: "Team is on track — 3 weeks remaining in the month." },
     { type: "stock_low",     severity: "warning"  as const, title: "HeartGuard Plus Low Stock",    body: "Stock at Koramangala area is below reorder threshold." },

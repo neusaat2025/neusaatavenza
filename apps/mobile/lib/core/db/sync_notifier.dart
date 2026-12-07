@@ -9,6 +9,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/auth/auth_notifier.dart';
+import '../api/api_failure.dart';
 import '../api/dio_client.dart';
 import '../api/session_health.dart';
 import '../location/field_day_tracking_service.dart';
@@ -311,9 +312,7 @@ class SyncNotifier extends StateNotifier<SyncState> {
         await cache.database.db.delete('entity_cache', where: 'tenant_id = ? AND module = ?', whereArgs: [user.tenantId, 'ai_agent']);
       }
     } on DioException catch (error) {
-      // Older API deployments may not expose bootstrap yet. The durable
-      // outbox remains usable and existing cached data is retained.
-      if (error.response?.statusCode != 404) rethrow;
+      if (!bootstrapNotApplicable(error)) rethrow;
     }
   }
 
@@ -325,6 +324,15 @@ class SyncNotifier extends StateNotifier<SyncState> {
     _saveTimer?.cancel();
     super.dispose();
   }
+}
+
+/// Bootstrap refusals that mean "nothing to sync here", not a failed sync:
+/// an older API without the route (404), or an office-staff account, which has
+/// self-service only and no field data (403 EMPLOYEE_SELF_SERVICE_ONLY).
+bool bootstrapNotApplicable(DioException error) {
+  final status = error.response?.statusCode;
+  if (status == 404) return true;
+  return status == 403 && ApiFailure.from(error).selfServiceOnly;
 }
 
 final syncNotifierProvider = StateNotifierProvider<SyncNotifier, SyncState>((ref) => SyncNotifier(ref));

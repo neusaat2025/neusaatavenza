@@ -8,6 +8,9 @@ const url = process.env.SAAS_INTEGRATION_DATABASE_URL;
 // A full build takes several seconds.
 describe.skipIf(!url)("demo company (real database)", { timeout: 120_000 }, async () => {
   process.env.DATABASE_URL = url;
+  // Demo files go to a throwaway folder, never to real storage.
+  process.env.STORAGE_DRIVER = "local";
+  process.env.STORAGE_LOCAL_DIR = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "demo-files-"));
   const { prisma } = await import("../db.js");
   const { seedCatalogue } = await import("../services/entitlements/seed.js");
   const { DEMO_LOGINS, DEMO_SLUG, resetDemoCompany } = await import("../services/demo/build-demo-company.js");
@@ -41,6 +44,38 @@ describe.skipIf(!url)("demo company (real database)", { timeout: 120_000 }, asyn
     expect(await prisma.fieldDaySession.count({ where: { tenantId: tenant.id } })).toBe(4);
     expect(await prisma.hrAttendance.count({ where: { tenantId: tenant.id, date: { gte: new Date(`${today.slice(0, 7)}-01`) } } })).toBeGreaterThan(0);
     expect(await prisma.hrLeaveRequest.count({ where: { tenantId: tenant.id, status: "pending" } })).toBe(2);
+  });
+
+  // The reps' Doctors, Chemists and Stockists lists were empty (2026-12-07):
+  // demo clients had no Headquarter, and a rep sees only their own.
+  it("gives every demo rep doctors, chemists and stockists in their Headquarters", async () => {
+    const { territoryScopeWhere } = await import("../lib/access-control.js");
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });
+    const reps = await prisma.user.findMany({ where: { tenantId: tenant.id, role: "mr" } });
+    expect(reps.length).toBeGreaterThan(0);
+    for (const rep of reps) {
+      const scope = await territoryScopeWhere({ sub: rep.id, tenantId: tenant.id, role: "mr" } as never);
+      const where = { tenantId: tenant.id, ...scope };
+      expect(await prisma.doctor.count({ where }), rep.email).toBeGreaterThanOrEqual(5);
+      expect(await prisma.chemist.count({ where }), rep.email).toBeGreaterThan(0);
+      expect(await prisma.stockist.count({ where }), rep.email).toBeGreaterThan(0);
+    }
+    expect(await prisma.doctor.count({ where: { tenantId: tenant.id, territoryId: null } })).toBe(0);
+  });
+
+  // e-Detailing showed "Service issue" (2026-12-07): the demo's detailing
+  // items named files that were never uploaded, so the offline download failed.
+  it("uploads a real file for every e-Detailing item", async () => {
+    const { getObjectStream } = await import("../lib/storage.js");
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });
+    const assets = await prisma.detailingAsset.findMany({ where: { tenantId: tenant.id } });
+    expect(assets.length).toBeGreaterThan(0);
+    for (const asset of assets) {
+      expect(asset.s3Key.startsWith(`detailing/${tenant.id}/`), asset.s3Key).toBe(true);
+      const file = await getObjectStream(asset.s3Key);
+      expect(file.contentLength, asset.title).toBeGreaterThan(100);
+      file.body.destroy?.();
+    }
   });
 
   it("rebuilds over itself: a visitor's change is gone and the logins still work", async () => {

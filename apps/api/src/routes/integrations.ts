@@ -11,7 +11,7 @@
  *  DELETE /hrms          — disable + delete config
  */
 
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db.js";
@@ -28,6 +28,8 @@ import {
   type OnboardConfig,
   type OrgNote,
 } from "../services/hrms-org.js";
+import { externalHrmsAllowed, hrmsFetch } from "../services/hrms-bridge.js";
+import { UnsafeUrlError, assertPublicUrl } from "../lib/public-url.js";
 import {
   applyHeadquarterPeople,
   emptyHeadquarterSyncCounts,
@@ -213,7 +215,7 @@ async function fetchHrmsEmployees(
     baseUrl.replace(/\/$/, "") + employeesPath + (includeInactive ? "?includeInactive=true" : "");
 
   try {
-    const res = await fetch(url, {
+    const res = await hrmsFetch(url, {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
@@ -272,7 +274,7 @@ export async function fetchHrmsOrgOptions(
   kind: "departments" | "divisions",
 ): Promise<{ options: HrmsOrgOption[]; error?: string }> {
   try {
-    const res = await fetch(baseUrl.replace(/\/$/, "") + `/api/${kind}`, {
+    const res = await hrmsFetch(baseUrl.replace(/\/$/, "") + `/api/${kind}`, {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         Accept: "application/json",
@@ -365,7 +367,7 @@ export async function deactivateHrmsEmployeeDetailed(
     const url =
       cfg.baseUrl.replace(/\/$/, "") +
       `/api/employees/${encodeURIComponent(hrmsEmployeeId)}/deactivate`;
-    const res = await fetch(url, {
+    const res = await hrmsFetch(url, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${cfg.apiKey}`,
@@ -425,7 +427,7 @@ export async function validateHrmsLogin(
 ): Promise<{ valid: boolean; hrmsUser?: HrmsEmployee; error?: string }> {
   const url = baseUrl.replace(/\/$/, "") + "/api/auth/validate";
   try {
-    const res = await fetch(url, {
+    const res = await hrmsFetch(url, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -458,7 +460,7 @@ export async function validateHrmsRestrictedLogin(
 ): Promise<{ valid: boolean; status?: string; caseId?: string; employeeId?: string; error?: string }> {
   const url = baseUrl.replace(/\/$/, "") + "/api/auth/validate-restricted";
   try {
-    const res = await fetch(url, {
+    const res = await hrmsFetch(url, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -495,7 +497,7 @@ export async function submitHrmsRestorationInterest(
   const cfg = await hrmsIntegrationConfig(tenantId);
   if (!cfg?.isEnabled) return { ok: false, error: "HRMS integration is disabled" };
   try {
-    const res = await fetch(`${cfg.baseUrl.replace(/\/$/, "")}/api/employees/${encodeURIComponent(employeeId)}/reactivation-interest`, {
+    const res = await hrmsFetch(`${cfg.baseUrl.replace(/\/$/, "")}/api/employees/${encodeURIComponent(employeeId)}/reactivation-interest`, {
       method: "POST",
       headers: { Authorization: `Bearer ${cfg.apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(input), signal: AbortSignal.timeout(10_000),
@@ -511,7 +513,7 @@ export async function fetchHrmsReactivationStatus(tenantId: string, employeeId: 
   const cfg = await hrmsIntegrationConfig(tenantId);
   if (!cfg?.isEnabled) return { ok: false, error: "HRMS integration is disabled" } as const;
   try {
-    const res = await fetch(`${cfg.baseUrl.replace(/\/$/, "")}/api/employees/${encodeURIComponent(employeeId)}/reactivation-status`, {
+    const res = await hrmsFetch(`${cfg.baseUrl.replace(/\/$/, "")}/api/employees/${encodeURIComponent(employeeId)}/reactivation-status`, {
       headers: { Authorization: `Bearer ${cfg.apiKey}`, Accept: "application/json" }, signal: AbortSignal.timeout(10_000),
     });
     const payload = await res.json().catch(() => ({})) as Record<string, unknown>;
@@ -960,6 +962,9 @@ export async function maybeAutoSyncHrms(tenantId: string, log?: Logger): Promise
   if (now - lastCheck < CHECK_THROTTLE_MS) return;
   _lastHrmsCheck.set(tenantId, now);
 
+  // Only for a company the platform switched the add-on on for.
+  if (!(await externalHrmsAllowed(tenantId).catch(() => false))) return;
+
   // DB read to see if sync is configured and due.
   let cfg: {
     isEnabled: boolean;
@@ -1031,6 +1036,19 @@ export async function maybeAutoSyncHrms(tenantId: string, log?: Logger): Promise
 // ---------------------------------------------------------------------------
 // Route plugin
 // ---------------------------------------------------------------------------
+/**
+ * Setting up or using an external HRMS needs the add-on the platform switches
+ * on per company (services/hrms-bridge.ts). The status read, the employee list
+ * and removing a connection stay open.
+ */
+async function requireExternalHrms(req: FastifyRequest, reply: FastifyReply) {
+  if (await externalHrmsAllowed(req.user.tenantId)) return;
+  return reply.code(403).send({
+    error: "NOT_IN_PLAN", code: "NOT_IN_PLAN",
+    message: "A connection to another HR system is not switched on for your company. Ask Neusaat to set it up with you.",
+  });
+}
+
 export const integrationsRoutes: FastifyPluginAsync = async (app) => {
   // GET /hrms — fetch config (apiKey masked)
   app.get(
@@ -1087,7 +1105,7 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
   /** Reconciliation report for rollout and ongoing access audits. */
   app.get(
     "/hrms/access-exceptions",
-    { preHandler: app.requireRole(["admin", "super_admin"]) },
+    { preHandler: [app.requireRole(["admin", "super_admin"]), requireExternalHrms] },
     async (req, reply) => {
       const cfg = await prisma.hrmsIntegration.findUnique({ where: { tenantId: req.user.tenantId } });
       if (!cfg) return reply.code(404).send({ error: "No HRMS integration configured" });
@@ -1119,7 +1137,7 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
   // PUT /hrms — upsert config
   app.put(
     "/hrms",
-    { preHandler: app.requireRole(["admin", "super_admin"]) },
+    { preHandler: [app.requireRole(["admin", "super_admin"]), requireExternalHrms] },
     async (req, reply) => {
       const { tenantId } = req.user;
       const parsed = HrmsConfigBody.safeParse(req.body);
@@ -1130,6 +1148,13 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
         onboardDepartmentIds, onboardDivisionIds, roleExceptions,
         custodyDepartmentIds,
       } = parsed.data;
+      // The server calls this address: public internet only (lib/public-url.ts).
+      try {
+        await assertPublicUrl(baseUrl, { allowHttp: true });
+      } catch (err) {
+        if (err instanceof UnsafeUrlError) return reply.code(400).send({ error: err.code, message: err.message });
+        throw err;
+      }
 
       let existingIntegration: Awaited<ReturnType<typeof prisma.hrmsIntegration.findUnique>> = null;
       try {
@@ -1251,7 +1276,7 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
   // POST /hrms/test — connectivity check
   app.post(
     "/hrms/test",
-    { preHandler: app.requireRole(["admin", "super_admin"]) },
+    { preHandler: [app.requireRole(["admin", "super_admin"]), requireExternalHrms] },
     async (req, reply) => {
       const { tenantId } = req.user;
       let cfg;
@@ -1282,7 +1307,7 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
   // POST /hrms/sync — pull employees and upsert as Users
   app.post(
     "/hrms/sync",
-    { preHandler: app.requireRole(["admin", "super_admin"]) },
+    { preHandler: [app.requireRole(["admin", "super_admin"]), requireExternalHrms] },
     async (req, reply) => {
       const { tenantId } = req.user;
       const syncOptions = z.object({
@@ -1358,7 +1383,7 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
    */
   app.get(
     "/hrms/org",
-    { preHandler: app.requireRole(["admin", "super_admin"]) },
+    { preHandler: [app.requireRole(["admin", "super_admin"]), requireExternalHrms] },
     async (req, reply) => {
       const { tenantId } = req.user;
       let cfg;

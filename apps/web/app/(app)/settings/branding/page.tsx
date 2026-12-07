@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CheckCircle2, Image, Save, ShieldAlert, UploadCloud, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Save, ShieldAlert, UploadCloud, X } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -81,10 +81,8 @@ export default function BrandingSettingsPage() {
     mutationFn: () =>
       api<{ branding: Branding }>("/admin/branding", {
         method: "PUT",
-        body: {
-          ...form,
-          iconUrl: form.iconUrl ?? "",
-        },
+        // Only the company's display name and logo; the product names are fixed.
+        body: { title: form.title, iconUrl: form.iconUrl ?? "" },
       }),
     onSuccess: (data) => {
       qc.setQueryData(["admin", "branding"], data);
@@ -108,8 +106,8 @@ export default function BrandingSettingsPage() {
         body,
       });
       if (!res.ok) {
-        const detail = await res.json().catch(() => null) as { error?: string } | null;
-        throw new Error(detail?.error ?? `Upload failed (${res.status})`);
+        const detail = await res.json().catch(() => null) as { error?: string; message?: string } | null;
+        throw new Error(detail?.message ?? detail?.error ?? `Upload failed (${res.status})`);
       }
       const data = await res.json() as { url: string; branding: Branding };
 
@@ -150,11 +148,11 @@ export default function BrandingSettingsPage() {
           <div className="pr-eyebrow">
             Settings
             <span className="pr-eyebrow-dot-accent" aria-hidden />
-            Application branding
+            Company branding
           </div>
           <h1 className="pr-page-title">Branding</h1>
           <p className="pr-page-copy text-sm">
-            Control the app identity shown in the header and browser tab for this tenant.
+            Your company&rsquo;s name and logo, shown at the top of the menu on the web and in the mobile app, and on order documents. The app itself stays Neusaat Avenza.
           </p>
         </div>
         <Badge tone="brand">{user?.role === "super_admin" ? "Super Admin" : "Admin"}</Badge>
@@ -162,15 +160,11 @@ export default function BrandingSettingsPage() {
 
       <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="pr-panel p-5 space-y-4">
-          <SectionEyebrow label="Application identity" />
-          <Field label="Application name" value={form.appName} onChange={(appName) => setForm((prev) => ({ ...prev, appName }))} />
-          <Field label="Header title" value={form.title} onChange={(title) => setForm((prev) => ({ ...prev, title }))} />
-          <Field label="Header subtitle" value={form.subtitle} onChange={(subtitle) => setForm((prev) => ({ ...prev, subtitle }))} />
-          <Field label="Browser tab title" value={form.browserTitle} onChange={(browserTitle) => setForm((prev) => ({ ...prev, browserTitle }))} />
-          <div className="grid gap-4 md:grid-cols-[180px_1fr]">
-            <Field label="Icon text" value={form.iconText} maxLength={3} onChange={(iconText) => setForm((prev) => ({ ...prev, iconText }))} />
+          <SectionEyebrow label="Your company" />
+          <Field label="Company display name" value={form.title} maxLength={60} onChange={(title) => setForm((prev) => ({ ...prev, title }))} />
+          <div>
             <div className="pr-field">
-              <span className="pr-field-label">Icon image</span>
+              <span className="pr-field-label">Logo</span>
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="secondary" onClick={() => fileRef.current?.click()} disabled={uploading}>
                   <UploadCloud size={14} />
@@ -179,14 +173,14 @@ export default function BrandingSettingsPage() {
                 {form.iconUrl && (
                   <Button variant="secondary" onClick={() => setForm((prev) => ({ ...prev, iconUrl: "" }))}>
                     <X size={14} />
-                    Use text icon
+                    Remove logo
                   </Button>
                 )}
               </div>
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                accept="image/png,image/jpeg,image/webp"
                 hidden
                 onChange={(event) => {
                   const file = event.target.files?.[0];
@@ -194,7 +188,7 @@ export default function BrandingSettingsPage() {
                 }}
               />
               <span className="text-xs" style={{ color: "var(--pr-text-secondary)" }}>
-                PNG, JPG, WEBP, or SVG. Max 2MB.
+                PNG, JPG or WebP, up to 2 MB. Square logos look best.
               </span>
             </div>
           </div>
@@ -236,15 +230,6 @@ export default function BrandingSettingsPage() {
                   {form.subtitle || DEFAULT_BRANDING.subtitle}
                 </div>
               </div>
-            </div>
-          </div>
-          <div className="rounded-2xl border p-4" style={{ borderColor: "var(--pr-border)", background: "var(--pr-surface-raised)" }}>
-            <div className="flex items-center gap-2 text-sm">
-              <Image size={15} style={{ color: "var(--pr-brand-600)" }} />
-              <span className="font-medium">Browser tab</span>
-            </div>
-            <div className="mt-2 truncate text-xs" style={{ color: "var(--pr-text-secondary)" }}>
-              {form.browserTitle || DEFAULT_BRANDING.browserTitle}
             </div>
           </div>
         </div>

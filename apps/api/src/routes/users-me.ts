@@ -8,6 +8,7 @@ import { prisma } from "../db.js";
 import { uploadFile, storageKeys, publicAssetUrl, requestOrigin } from "../lib/storage.js";
 import { MANAGED_EXTERNALLY, canChangePassword } from "../lib/credentials.js";
 import { jointWorkers } from "../lib/hierarchy.js";
+import { companyBranding } from "../lib/company-branding.js";
 
 const ProfilePatch = z.object({
   name: z.string().min(2).max(120).optional(),
@@ -50,16 +51,8 @@ function asTenantSettings(value: unknown): Record<string, unknown> {
 function brandingFromSettings(tenantName: string, settings: unknown, req?: FastifyRequest) {
   const branding = asTenantSettings(asTenantSettings(settings).branding);
   const storedIcon = typeof branding.iconUrl === "string" ? branding.iconUrl : "";
-  return {
-    appName: typeof branding.appName === "string" ? branding.appName : "Neusaat Avenza",
-    title: typeof branding.title === "string" ? branding.title : tenantName,
-    subtitle: typeof branding.subtitle === "string" ? branding.subtitle : "Field intelligence suite",
-    browserTitle: typeof branding.browserTitle === "string" ? branding.browserTitle : "Neusaat Avenza",
-    iconText: typeof branding.iconText === "string" ? branding.iconText : "NA",
-    // This is the endpoint the web header, the browser-tab favicon and the
-    // mobile app all read, so it is the one that actually renders the logo.
-    iconUrl: publicAssetUrl(storedIcon, requestOrigin(req)) ?? "",
-  };
+  // The endpoint the web header, the favicon and the mobile app read.
+  return companyBranding({ name: tenantName }, settings, publicAssetUrl(storedIcon, requestOrigin(req)) ?? "");
 }
 
 async function getStoredPreferences(userId: string): Promise<Record<string, unknown> | null> {

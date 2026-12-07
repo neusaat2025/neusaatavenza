@@ -1,6 +1,7 @@
 import { moveHrmsAssignment } from './hrms-assignment.js';
 import { prisma } from "../db.js";
 import { isHrmsActive } from "./hrms-org.js";
+import { hrmsFetch } from "./hrms-bridge.js";
 
 export interface HrmsHeadquarter {
   id: string;
@@ -38,7 +39,7 @@ export async function fetchHrmsHeadquarters(
   apiKey: string,
 ): Promise<{ headquarters: HrmsHeadquarter[]; error?: string }> {
   try {
-    const response = await fetch(`${baseUrl.replace(/\/$/, "")}/api/headquarters`, {
+    const response = await hrmsFetch(`${baseUrl.replace(/\/$/, "")}/api/headquarters`, {
       headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
       signal: AbortSignal.timeout(15_000),
     });

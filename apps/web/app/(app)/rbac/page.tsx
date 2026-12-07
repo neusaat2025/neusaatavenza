@@ -1,6 +1,8 @@
 ﻿"use client";
 
 import { ModuleGuard } from "@/components/auth/ModuleGuard";
+import { useAuthStore } from "@/stores/authStore";
+import { riskyGrants } from "@/lib/rbacWarnings";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -265,11 +267,13 @@ function MatrixRow({
   roles,
   draft,
   onChange,
+  readOnly = false,
 }: {
   module: ModuleMeta;
   roles: AppRole[];
   draft: DraftMatrix;
   onChange: (moduleId: string, role: AppRole, level: AccessLevel) => void;
+  readOnly?: boolean;
 }) {
   return (
     <tr className="rbac-matrix-row border-t" style={{ borderColor: "var(--pr-border)" }}>
@@ -286,7 +290,7 @@ function MatrixRow({
             <AccessButton
               moduleId={module.id}
               value={role === "super_admin" ? "full" : value}
-              locked={role === "super_admin"}
+              locked={readOnly || role === "super_admin"}
               onChange={(next) => onChange(module.id, role, next)}
             />
           </td>
@@ -306,6 +310,8 @@ export default function RbacPage() {
 
 function RbacPageInner() {
   const qc = useQueryClient();
+  // Only the company owner changes permissions (the API refuses anyone else).
+  const isOwner = useAuthStore((s) => s.user?.role) === "super_admin";
   const router = useRouter();
   const { toast } = useToast();
 
@@ -408,14 +414,14 @@ function RbacPageInner() {
   }, [data, draft, modules, roles]);
 
   const handleChange = useCallback((moduleId: string, role: AppRole, level: AccessLevel) => {
-    if (role === "super_admin") return;
+    if (role === "super_admin" || !isOwner) return;
     setDraft((prev) => ({
       ...prev,
       [role]: { ...(prev[role] ?? {}), [moduleId]: level },
     }));
     setDirty(true);
     setSaved(false);
-  }, []);
+  }, [isOwner]);
 
   function handleReset() {
     if (!data) return;
@@ -425,7 +431,7 @@ function RbacPageInner() {
   }
 
   function applyPreset(role: AppRole, level: AccessLevel) {
-    if (role === "super_admin") return;
+    if (role === "super_admin" || !isOwner) return;
     setDraft((prev) => {
       const next = { ...prev, [role]: { ...(prev[role] ?? {}) } };
       for (const mod of modules) next[role]![mod.id] = level;
@@ -433,6 +439,18 @@ function RbacPageInner() {
     });
     setDirty(true);
     setSaved(false);
+  }
+
+  /** Saves, after a second look if managers or reps gain salary, ID or account data. */
+  function save() {
+    if (!data) return;
+    const risky = riskyGrants(data.matrix, draft);
+    if (risky.length > 0) {
+      const label = (id: string) => modules.find((m) => m.id === id)?.label ?? id;
+      const lines = risky.map((r) => `• ${r.role === "mr" ? "Field reps" : "Managers"}: ${label(r.module)}`).join("\n");
+      if (!window.confirm(`These give access to salaries, ID numbers or other people's accounts:\n\n${lines}\n\nSave anyway?`)) return;
+    }
+    saveMut.mutate();
   }
 
   const saveMut = useMutation({
@@ -473,13 +491,18 @@ function RbacPageInner() {
           <p className="pr-page-copy text-sm" style={{ color: "var(--pr-text-secondary)" }}>
             Configure module-level access for every role across the field operations workspace.
           </p>
+          {!isOwner && (
+            <p role="note" className="text-sm font-medium" style={{ color: "var(--pr-warning-500)" }}>
+              Only the company owner can change permissions. You can see them here.
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="secondary" onClick={handleReset} disabled={!dirty || saveMut.isPending}>
+          <Button variant="secondary" onClick={handleReset} disabled={!isOwner || !dirty || saveMut.isPending}>
             <RotateCcw size={14} />
             Discard
           </Button>
-          <Button magnetic shine onClick={() => saveMut.mutate()} disabled={!dirty || saveMut.isPending}>
+          <Button magnetic shine onClick={save} disabled={!isOwner || !dirty || saveMut.isPending}>
             {saveMut.isPending ? <Loader2 size={14} className="animate-spin" /> : saved ? <CheckCircle2 size={14} /> : <Save size={14} />}
             {saved ? "Saved" : "Save changes"}
           </Button>
@@ -584,7 +607,7 @@ function RbacPageInner() {
                         </td>
                       </tr>
                       {items.map((module) => (
-                        <MatrixRow key={module.id} module={module} roles={roles} draft={draft} onChange={handleChange} />
+                        <MatrixRow key={module.id} module={module} roles={roles} draft={draft} onChange={handleChange} readOnly={!isOwner} />
                       ))}
                     </Fragment>
                   ))}
@@ -626,11 +649,11 @@ function RbacPageInner() {
             <span className="text-sm font-medium" style={{ color: "var(--pr-text-secondary)" }}>
               {changedCount} unsaved {changedCount === 1 ? "change" : "changes"}
             </span>
-            <Button variant="secondary" size="sm" onClick={handleReset} disabled={saveMut.isPending}>
+            <Button variant="secondary" size="sm" onClick={handleReset} disabled={!isOwner || saveMut.isPending}>
               <RotateCcw size={13} />
               Discard
             </Button>
-            <Button size="sm" magnetic shine onClick={() => saveMut.mutate()} disabled={saveMut.isPending}>
+            <Button size="sm" magnetic shine onClick={save} disabled={!isOwner || saveMut.isPending}>
               {saveMut.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
               {saveMut.isPending ? "Saving…" : "Save changes"}
             </Button>

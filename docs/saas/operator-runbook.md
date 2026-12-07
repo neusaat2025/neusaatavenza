@@ -35,6 +35,7 @@ All under the company's **Plan and seats** and **Features** tabs.
   Nothing is deleted. Either ask the customer to finish or close that work first, or choose **Change anyway**. Switching the feature back on brings it all back.
 - **One feature for one company.** In **Features**, switch a feature on (optionally as a trial with an end date) or off, with a reason. *Follow the plan* removes the exception. Switching off, *Reset to plan* and *Copy from another organisation* show the same warning as a downgrade.
 - **Plan contents** (what each plan includes, and its list price) are edited under **Plans** and change every company on that plan.
+- **External HRMS (add-on).** The Integrations page, which connects a company's own HRMS, is in no plan. Switch on *External HRMS connection* in that company's **Features** tab only when the customer asks and you have checked their HRMS address. Switching it off stops syncing and HRMS sign-in for that company; its synced people then use *Forgot password*.
 
 ## 4. Invoicing (manual)
 

@@ -25,6 +25,10 @@ const { prismaMock, jwtMock } = vi.hoisted(() => ({
   jwtMock: { sign: vi.fn().mockReturnValue("signed") },
 }));
 
+// The URL check and the add-on are tested in services/hrms-bridge.test.ts and
+// lib/public-url.test.ts; here the HRMS is a public test double that is switched on.
+vi.mock("../services/hrms-bridge.js", () => ({ externalHrmsAllowed: vi.fn(async () => true), hrmsFetch: (url: string, init: RequestInit) => fetch(url, init) }));
+vi.mock("../lib/public-url.js", async (orig) => ({ ...(await orig<object>()), assertPublicUrl: vi.fn(async (u: string) => new URL(u)) }));
 vi.mock("../db.js", () => ({ prisma: prismaMock }));
 vi.mock("../queues.js", () => ({ enqueueAudit: vi.fn(), emailQueue: { add: vi.fn() } }));
 

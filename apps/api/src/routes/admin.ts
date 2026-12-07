@@ -19,6 +19,7 @@ import { markNotQueued } from "../reports/job.js";
 import { assertSeatAvailable, isModuleEnabled, SeatLimitError } from "../services/entitlements/entitlements.service.js";
 import { ChangeStatus, CreateEmployee, changeEmployeeStatus, createEmployee, signInOf } from "../services/hr/employees.service.js";
 import { handleError } from "./hr.js";
+import { companyBranding, normalizeBrandIcon } from "../lib/company-branding.js";
 
 const InviteBody = z.object({
   email: newEmail,
@@ -35,12 +36,11 @@ const UserTerritoriesBody = z.object({
   territoryIds: z.array(z.string()).max(20),
   primaryTerritoryId: z.string().nullable().optional(),
 });
+// A company sets only its display name (and logo, via /branding/icon). The
+// product's own names are fixed (lib/company-branding.ts); older clients that
+// still send appName, subtitle and the rest have those fields ignored.
 const BrandingBody = z.object({
-  appName: z.string().trim().min(2).max(80),
-  title: z.string().trim().min(2).max(100),
-  subtitle: z.string().trim().min(2).max(140),
-  browserTitle: z.string().trim().min(2).max(80),
-  iconText: z.string().trim().min(1).max(3),
+  title: z.string().trim().min(2).max(60),
   iconUrl: z
     .string()
     .trim()
@@ -95,16 +95,8 @@ function brandingFromTenant(
 ) {
   const branding = asSettings(asSettings(tenant?.settings).branding);
   const storedIcon = typeof branding.iconUrl === "string" ? branding.iconUrl : "";
-  return {
-    appName: typeof branding.appName === "string" ? branding.appName : "Neusaat Avenza",
-    title: typeof branding.title === "string" ? branding.title : tenant?.name ?? "Workspace",
-    subtitle: typeof branding.subtitle === "string" ? branding.subtitle : "Field intelligence suite",
-    browserTitle: typeof branding.browserTitle === "string" ? branding.browserTitle : "Neusaat Avenza",
-    iconText: typeof branding.iconText === "string" ? branding.iconText : "NA",
-    // Rewritten at read time rather than at upload time, so icons already
-    // saved with an unloadable storage URL are repaired without a migration.
-    iconUrl: publicAssetUrl(storedIcon, requestOrigin(req)) ?? "",
-  };
+  // Rewritten at read time, so icons saved with an unloadable storage URL are repaired.
+  return companyBranding(tenant, tenant?.settings, publicAssetUrl(storedIcon, requestOrigin(req)) ?? "");
 }
 
 export const adminRoutes: FastifyPluginAsync = async (app) => {
@@ -194,25 +186,25 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     async (req, reply) => {
       const file = await req.file();
       if (!file) return reply.code(400).send({ error: "No file uploaded" });
-      if (!file.mimetype.startsWith("image/")) {
-        return reply.code(415).send({ error: "Only image uploads are allowed" });
+      // PNG, JPG or WebP by content, at most 2 MB; stored as a PNG (never SVG).
+      let buf: Buffer;
+      try {
+        buf = await normalizeBrandIcon(await file.toBuffer());
+      } catch (err) {
+        return reply.code(400).send({ error: "INVALID_LOGO", message: (err as Error).message });
       }
-
-      const buf = await file.toBuffer();
-      if (buf.length > 2 * 1024 * 1024) return reply.code(413).send({ error: "Icon too large (>2MB)" });
-
-      const ext = (file.filename.split(".").pop() ?? "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
+      const ext = "png";
       let iconUrl: string;
       try {
         iconUrl = await uploadFile({
           key: storageKeys.brandIcon(req.user.tenantId, ext),
           body: buf,
-          contentType: file.mimetype,
+          contentType: "image/png",
           cacheControl: "public, max-age=31536000",
         });
       } catch (err) {
         req.log.warn({ err }, "branding_icon_storage_unavailable");
-        iconUrl = `data:${file.mimetype};base64,${buf.toString("base64")}`;
+        iconUrl = `data:image/png;base64,${buf.toString("base64")}`;
       }
 
       const tenant = await prisma.tenant.findUnique({

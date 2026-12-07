@@ -111,3 +111,14 @@ describe("AI pages", () => {
     expect(hrefs.filter(isAiPage)).toEqual([]);
   });
 });
+
+// The external HRMS page is an add-on switched on per company.
+describe("Integrations", () => {
+  it("is tied to the add-on module, so a company without it sees 'not in your plan'", () => {
+    expect(navItemForPath("/settings/integrations")?.module).toBe("hrms_bridge");
+    expect(navItemForPath("/settings/integrations/payroll")?.module).toBe("hrms_bridge");
+    expect(planBlockFor("/settings/integrations", new Set(["hrms_bridge"]))).not.toBeNull();
+    expect(planBlockFor("/settings/integrations", new Set<string>())).toBeNull();
+    expect(planBlockFor("/settings/branding", new Set(["hrms_bridge"]))).toBeNull();
+  });
+});

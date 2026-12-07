@@ -16,9 +16,10 @@ class TenantBranding {
   final String iconUrl;
 
   factory TenantBranding.fromJson(Map<String, dynamic> json) => TenantBranding(
-        appName: json['appName']?.toString() ?? 'Neusaat Avenza',
+        // The product name is fixed; a company brands only its name and logo.
+        appName: 'Neusaat Avenza',
         title: json['title']?.toString() ?? 'Neusaat Avenza',
-        subtitle: json['subtitle']?.toString() ?? 'Field intelligence suite',
+        subtitle: 'Field intelligence suite',
         iconText: json['iconText']?.toString() ?? 'NA',
         iconUrl: json['iconUrl']?.toString() ?? '',
       );

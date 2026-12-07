@@ -128,6 +128,8 @@ describe("what each plan unlocks", () => {
   ];
   const WORKFORCE_ONLY = ["hr_employees", "hr_setup", "hr_self", "hr_leave", "hr_my_leave", "hr_attendance", "hr_my_attendance", "hr_roles", "hr_reports"];
   const ENTERPRISE_ONLY = ["payroll_status", "travel_attendance", "hr_shifts", "hr_my_overtime", "hr_biometric", "hr_field_attendance", "hr_ctc_components", "hr_compensation", "hr_payroll", "hr_my_payslips", "hr_wage_register", "hr_tax", "hr_my_tax", "hr_appraisals", "hr_my_appraisal", "hr_recruitment", "hr_offers", "hr_onboarding", "hr_offboarding", "hr_licences", "hr_statutory"];
+  // In no plan: the platform switches these on for one company at a time.
+  const ADD_ON_ONLY = ["hrms_bridge"];
 
   it("Core opens the field basics and blocks everything sold higher up", () => {
     const blocked = blockedFor("core");
@@ -147,12 +149,12 @@ describe("what each plan unlocks", () => {
     for (const m of ENTERPRISE_ONLY) expect(blocked.has(m), m).toBe(true);
   });
 
-  it("Enterprise opens every module", () => {
-    expect([...blockedFor("enterprise")]).toEqual([]);
+  it("Enterprise opens every module except the add-ons switched on per company", () => {
+    expect([...blockedFor("enterprise")]).toEqual(ADD_ON_ONLY);
   });
 
   it("every module is open in at least one plan and the table above covers all gated modules", () => {
     const gated = Object.keys(MODULE_FEATURES).sort();
-    expect([...PRO_ONLY, ...WORKFORCE_ONLY, ...ENTERPRISE_ONLY, ...CORE_OPEN.filter((m) => gated.includes(m))].sort()).toEqual(gated);
+    expect([...PRO_ONLY, ...WORKFORCE_ONLY, ...ENTERPRISE_ONLY, ...ADD_ON_ONLY, ...CORE_OPEN.filter((m) => gated.includes(m))].sort()).toEqual(gated);
   });
 });

@@ -125,9 +125,9 @@ describe("computeBlockedModules", () => {
     expect(neither.has("products")).toBe(true);
   });
 
-  it("opens every gated module on Enterprise", () => {
+  it("opens every gated module on Enterprise, except add-ons the platform switches on per company", () => {
     const blocked = computeBlockedModules(computeEffectiveFeatures({ planFeatureKeys: plan("enterprise"), overrides: [], now }));
-    expect(blocked.size).toBe(0);
+    expect([...blocked]).toEqual(["hrms_bridge"]);
   });
 });
 
@@ -206,5 +206,21 @@ describe("overrideFor", () => {
   it("returns on or off when it differs", () => {
     expect(overrideFor(false, true)).toBe("on");
     expect(overrideFor(true, false)).toBe("off");
+  });
+});
+
+// An external HRMS connection can hand a company's sign-in to another system,
+// so it is in no plan: Neusaat switches it on for one company at a time.
+describe("external HRMS connection (add-on)", () => {
+  it("is in no plan, so even Enterprise keeps the module blocked", () => {
+    for (const p of PLANS) expect(featureKeysForPlan(p)).not.toContain("integration.external_hrms");
+    const enterprise = computeEffectiveFeatures({ planFeatureKeys: plan("enterprise"), overrides: [], now });
+    expect(computeBlockedModules(enterprise).has("hrms_bridge")).toBe(true);
+  });
+
+  it("opens for one company when the platform adds it", () => {
+    const withAddOn = computeEffectiveFeatures({ planFeatureKeys: plan("core"), overrides: [{ featureKey: "integration.external_hrms", state: "on", expiresAt: null }], now });
+    expect(computeBlockedModules(withAddOn).has("hrms_bridge")).toBe(false);
+    expect(MODULE_FEATURES.hrms_bridge).toEqual(["integration.external_hrms"]);
   });
 });

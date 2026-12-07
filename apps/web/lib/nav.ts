@@ -264,7 +264,8 @@ export const navSections: NavSection[] = [
       { label: "My plan",         short: "Plan", href: "/settings/plan",         icon: CreditCard, module: "users", allowedRoles: ["super_admin", "admin"] },
       { label: "Warehouse staff", short: "WH",   href: "/settings/warehouse-staff", icon: Warehouse, module: "users", allowedRoles: ["super_admin", "admin"] },
       { label: "Branding",        short: "Brnd", href: "/settings/branding",     icon: Paintbrush, module: "integrations" },
-      { label: "Integrations",    short: "Intg", href: "/settings/integrations", icon: Settings, module: "integrations" },
+      // External HRMS: an add-on Neusaat switches on per company (module hrms_bridge).
+      { label: "Integrations",    short: "Intg", href: "/settings/integrations", icon: Settings, module: "hrms_bridge" },
       { label: "Webhooks",        short: "Hook", href: "/settings/webhooks",     icon: Webhook, module: "integrations" },
       { label: "Security",        short: "Sec",  href: "/settings/security",     icon: ShieldCheck, module: "integrations" },
       // AI is not offered for now (2026-12-06).

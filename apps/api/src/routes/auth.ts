@@ -15,6 +15,8 @@ import { findByTypedEmail, typedEmail } from "../lib/email.js";
 import { EMPLOYMENT_INACTIVE, hasLeftEmployment, isNoSignIn } from "../lib/employment.js";
 import { getTenantEntitlements } from "../services/entitlements/entitlements.service.js";
 import { makeResetToken, verifyResetToken } from "../lib/reset-token.js";
+import { externalHrmsAllowed } from "../services/hrms-bridge.js";
+import { companyBranding } from "../lib/company-branding.js";
 
 const LoginBody = z.object({
   email: typedEmail,
@@ -76,16 +78,9 @@ function brandingFromTenant(
 ) {
   const branding = asSettings(asSettings(tenant?.settings).branding);
   const storedIcon = typeof branding.iconUrl === "string" ? branding.iconUrl : "";
-  return {
-    appName: typeof branding.appName === "string" ? branding.appName : "Neusaat Avenza",
-    title: typeof branding.title === "string" ? branding.title : tenant?.name ?? "Neusaat Avenza",
-    subtitle: typeof branding.subtitle === "string" ? branding.subtitle : "Field intelligence suite",
-    browserTitle: typeof branding.browserTitle === "string" ? branding.browserTitle : "Neusaat Avenza",
-    iconText: typeof branding.iconText === "string" ? branding.iconText : "NA",
-    // Through GET /files/* — this one renders on the login page, before any
-    // token exists, so it can never rely on an authenticated storage fetch.
-    iconUrl: publicAssetUrl(storedIcon, requestOrigin(req)) ?? "",
-  };
+  // Through GET /files/*: this renders on the sign-in page, before any token exists.
+  if (!tenant) return { ...companyBranding(null, null, ""), title: "Neusaat Avenza", iconText: "NA" };
+  return companyBranding(tenant, tenant.settings, publicAssetUrl(storedIcon, requestOrigin(req)) ?? "");
 }
 
 /**
@@ -163,7 +158,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       // If migration hasn't been applied yet, keep login working via local auth.
       if (!isHrmsTableMissingError(err)) throw err;
     }
-    const hrmsGoverned = Boolean(user.hrmsEmployeeId) && Boolean(hrmsConfig?.isEnabled);
+    // Federated sign-in only while the platform has the add-on switched on for
+    // this company; otherwise its people sign in with their Avenza password.
+    const hrmsGoverned = Boolean(user.hrmsEmployeeId) && Boolean(hrmsConfig?.isEnabled) && await externalHrmsAllowed(user.tenantId);
 
     if (hrmsGoverned) {
       // Checked before the password, deliberately.

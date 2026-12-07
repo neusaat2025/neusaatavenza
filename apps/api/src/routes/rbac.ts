@@ -120,6 +120,7 @@ export const MODULES: ModuleMeta[] = [
   // for. Reading is separate — a rep sees their own progress at `read`.
   { id: "targets",      label: "Sales Targets",  group: "Reports",  description: "Set and track per-rep sales targets against secondary sales" },
   { id: "analytics",    label: "Analytics",      group: "Reports",  description: "Sales and visit analytics charts" },
+  { id: "hrms_bridge",  label: "External HRMS",  group: "Settings", description: "Connection to another HR system (switched on by Neusaat)" },
   { id: "insights",     label: "Insights",       group: "Reports",  description: "Patterns and alerts from your team's activity" },
   { id: "reports",      label: "Reports",        group: "Reports",  description: "Generate and download PDF/CSV reports" },
   // Settings
@@ -176,7 +177,7 @@ export const DEFAULT_MATRIX: DefaultMatrix = {
     inventory: "full", batches: "full", products: "full",
     territories: "full", org: "full", team: "full",  users: "full", compliance: "full",
     leaderboard: "full", analytics: "full", insights: "full", reports: "full", targets: "full",
-    integrations: "full", rbac: "full", guide: "full",
+    integrations: "full", hrms_bridge: "full", rbac: "full", guide: "full",
   },
   manager: {
     hr_employees: "read", hr_setup: "none", hr_self: "write", hr_leave: "none", hr_my_leave: "write",
@@ -442,14 +443,16 @@ export const rbacRoutes: FastifyPluginAsync = async (app) => {
   );
 
   // PUT /rbac/matrix — bulk upsert
+  // Only the company owner changes who can do what; admins can read the
+  // matrix but a slip there could hand salaries or ID numbers to every rep.
   app.put(
     "/matrix",
-    { preHandler: app.requireRole(["admin", "super_admin"]) },
+    { preHandler: app.requireRole(["super_admin"]) },
     async (req, reply) => {
       const Body = z.object({
         permissions: z.array(
           z.object({
-            module: z.string(),
+            module: z.string().refine((m) => MODULE_IDS.includes(m), "Unknown module"),
             role: z.enum(["admin", "manager", "mr"]), // super_admin not editable
             access: z.enum(["full", "write", "read", "none"]),
           }),

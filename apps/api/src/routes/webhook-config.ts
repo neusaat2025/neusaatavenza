@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { prisma } from '../db.js';
+import { UnsafeUrlError, assertPublicUrl } from '../lib/public-url.js';
 import {
   enqueueWebhookDeliveries,
   processPendingDeliveries,
@@ -17,6 +18,17 @@ const ALLOWED_EVENTS = [
   'account.locked',
   'unlock.requested',
 ] as const;
+
+/** Webhooks are called by this server: public https addresses only (lib/public-url.ts). */
+async function refuseUnsafeUrl(url: string): Promise<{ error: string; message: string } | null> {
+  try {
+    await assertPublicUrl(url);
+    return null;
+  } catch (err) {
+    if (err instanceof UnsafeUrlError) return { error: err.code, message: err.message };
+    throw err;
+  }
+}
 
 export const webhookConfigRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('preHandler', app.requireRole(['admin', 'super_admin']));
@@ -42,6 +54,8 @@ export const webhookConfigRoutes: FastifyPluginAsync = async (app) => {
     });
     const parsed = Body.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid' });
+    const refused = await refuseUnsafeUrl(parsed.data.url);
+    if (refused) return reply.code(400).send(refused);
     const secret = crypto.randomBytes(32).toString('base64url');
     const config = await prisma.webhookConfig.create({
       data: {
@@ -65,6 +79,10 @@ export const webhookConfigRoutes: FastifyPluginAsync = async (app) => {
     const pp = Params.safeParse(req.params);
     const pb = Body.safeParse(req.body);
     if (!pp.success || !pb.success) return reply.code(400).send({ error: 'invalid' });
+    if (pb.data.url !== undefined) {
+      const refused = await refuseUnsafeUrl(pb.data.url);
+      if (refused) return reply.code(400).send(refused);
+    }
     const existing = await prisma.webhookConfig.findFirst({
       where: { id: pp.data.id, tenantId: req.user.tenantId },
     });

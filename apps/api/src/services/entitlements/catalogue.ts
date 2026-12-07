@@ -68,6 +68,11 @@ export const FEATURES: FeatureDef[] = [
   { key: "hrms.appraisals", name: "Appraisals", product: "hrms", group: "Enterprise", description: "Review cycles, goals and reviews", modules: ["hr_appraisals", "hr_my_appraisal"], dependsOn: ["hrms.employees"], mobile: false },
   { key: "hrms.lifecycle", name: "Recruitment, onboarding and exit", product: "hrms", group: "Enterprise", description: "Requisitions, offers, onboarding, offboarding", modules: ["hr_recruitment", "hr_offers", "hr_onboarding", "hr_offboarding"], dependsOn: ["hrms.employees"], mobile: false },
   { key: "hrms.compliance", name: "Compliance and statutory reports", product: "hrms", group: "Enterprise", description: "Licences and certifications with expiry warnings, and monthly PF, ESI, PT and TDS registers", modules: ["hr_licences", "hr_statutory"], dependsOn: ["hrms.payroll.statutory"], mobile: false },
+
+  // ---- Add-ons: in no plan; the platform switches them on per company -----
+  // Hands sign-in and employee records to an outside HR system, so a company
+  // only gets it when Neusaat has set it up with them.
+  { key: "integration.external_hrms", name: "External HRMS connection", product: "hrms", group: "Add-on", description: "Sync employees from another HR system and let it handle their sign-in", modules: ["hrms_bridge"], dependsOn: [], mobile: false },
 ];
 
 export const FEATURE_KEYS: string[] = FEATURES.map((f) => f.key);

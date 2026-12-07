@@ -4,6 +4,7 @@
 import crypto from 'crypto';
 import axios, { AxiosError } from 'axios';
 import { prisma } from '../db.js';
+import { UnsafeUrlError, assertPublicUrl } from '../lib/public-url.js';
 
 const MAX_ATTEMPTS = 5;
 const TIMEOUT_MS = 8000;
@@ -43,6 +44,17 @@ export async function attemptDelivery(deliveryId: string): Promise<boolean> {
     include: { webhook: true },
   });
   if (!d || d.status === 'success') return true;
+  // Checked again before every call: a name can be re-pointed after it was saved.
+  try {
+    await assertPublicUrl(d.webhook.url);
+  } catch (err) {
+    if (!(err instanceof UnsafeUrlError)) throw err;
+    await prisma.webhookDelivery.update({
+      where: { id: d.id },
+      data: { status: 'failed', attempts: { increment: 1 }, lastError: err.message },
+    });
+    return false;
+  }
   const body = JSON.stringify(d.payload);
   const timestamp = Math.floor(Date.now() / 1000).toString();
   const signature = signPayload(d.webhook.secret, timestamp, body);
@@ -56,6 +68,8 @@ export async function attemptDelivery(deliveryId: string): Promise<boolean> {
         'x-pharmarep-signature': `sha256=${signature}`,
       },
       validateStatus: () => true,
+      // A redirect could lead anywhere, including inside the server's network.
+      maxRedirects: 0,
     });
     const ok = res.status >= 200 && res.status < 300;
     await prisma.webhookDelivery.update({

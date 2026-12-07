@@ -9,6 +9,8 @@ const { authRoutes } = await import("./auth.js");
 const companies: Record<string, { name: string; settings: unknown }> = {
   acme: { name: "Acme Pharma", settings: { branding: { title: "Acme field team" } } },
   zen: { name: "Zen Labs", settings: {} },
+  // Stored before branding was limited to the display name and logo.
+  renamer: { name: "Renamer Ltd", settings: { branding: { title: "Renamer", appName: "RenamerApp", subtitle: "Our own suite", browserTitle: "RENAMER", iconText: "XYZ" } } },
 };
 
 async function branding(query = "") {
@@ -16,7 +18,7 @@ async function branding(query = "") {
   await app.register(authRoutes, { prefix: "/auth" });
   const res = await app.inject({ method: "GET", url: `/auth/branding${query}` });
   expect(res.statusCode).toBe(200);
-  return res.json().branding as { title: string; appName: string };
+  return res.json().branding as { title: string; appName: string; subtitle: string; browserTitle: string; iconText: string };
 }
 
 describe("login page branding", () => {
@@ -42,5 +44,11 @@ describe("login page branding", () => {
   it("uses the install's own company when one is configured", async () => {
     process.env.PRIMARY_TENANT_SLUG = "zen";
     expect(await branding()).toMatchObject({ title: "Zen Labs" });
+  });
+
+  it("never lets a company rename the product", async () => {
+    expect(await branding("?tenant=renamer")).toMatchObject({
+      title: "Renamer", appName: "Neusaat Avenza", subtitle: "Field intelligence suite", browserTitle: "Neusaat Avenza", iconText: "R",
+    });
   });
 });

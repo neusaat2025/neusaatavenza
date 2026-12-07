@@ -35,7 +35,7 @@ export function prefersReducedMotion(): boolean {
 const r = () => prefersReducedMotion();
 
 // Decelerating (easeOutExpo) is the default for anything entering. Page-level
-// motion uses the emphasized curve instead — see `pageTransition`.
+// motion uses the emphasized curve instead.
 const out = easingPoints;
 const emphasized = easingEmphasizedPoints;
 const exit = easingExitPoints;
@@ -95,19 +95,6 @@ export const staggerItem: Variants = {
  * Exit keeps an accelerating curve and the shortest duration: content leaving
  * should get out of the way, not linger.
  */
-export const pageTransition: Variants = {
-  initial: () => (r() ? { opacity: 0 } : { opacity: 0, y: 18 }),
-  animate: {
-    opacity: 1,
-    y: 0,
-    transition: { duration: seconds(duration.slow), ease: emphasized },
-  },
-  exit: () =>
-    r()
-      ? { opacity: 0 }
-      : { opacity: 0, y: -10, transition: { duration: seconds(duration.fast), ease: exit } },
-};
-
 export const wordStagger: Variants = {
   hidden: {},
   visible: { transition: { staggerChildren: 0.04 } },

@@ -1,23 +1,18 @@
 "use client";
 
-import { motion, AnimatePresence } from "motion/react";
 import { usePathname } from "next/navigation";
-import { pageTransition } from "@/lib/animations";
 
+/**
+ * A short fade-in each time the page changes. Plain CSS on purpose: the
+ * earlier motion exit-then-enter version could stop half way and leave the
+ * new page invisible until a reload. With no fill mode, the page is fully
+ * visible whenever the animation is not running.
+ */
 export function PageTransition({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   return (
-    <AnimatePresence mode="wait" initial={false}>
-      <motion.div
-        key={pathname}
-        variants={pageTransition}
-        initial="initial"
-        animate="animate"
-        exit="exit"
-        className="h-full"
-      >
-        {children}
-      </motion.div>
-    </AnimatePresence>
+    <div key={pathname} className="pr-page-enter h-full">
+      {children}
+    </div>
   );
 }

@@ -33,7 +33,7 @@ class AssignableUser {
 const assignableRoleOrder = ['super_admin', 'admin', 'manager', 'mr'];
 
 final assignableUsersProvider = FutureProvider<List<AssignableUser>>((ref) async {
-  final response = await ref.read(apiClientProvider).get<dynamic>('/admin/assignable-users');
+  final response = await ref.watch(apiClientProvider).get<dynamic>('/admin/assignable-users');
   final raw = response.data is Map ? response.data['users'] : null;
   if (raw is! List) return const [];
   return raw

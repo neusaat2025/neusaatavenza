@@ -32,7 +32,7 @@ class CompetitorRadar {
 }
 
 final _radarProvider = FutureProvider<List<CompetitorRadar>>((ref) async {
-  final dio = ref.read(apiClientProvider);
+  final dio = ref.watch(apiClientProvider);
   final r = await dio.get<dynamic>('/analytics/competitor-summary');
   final list = r.data is Map ? r.data['specialties'] : r.data;
   if (list is! List) throw StateError('Invalid competitor summary response');

@@ -30,7 +30,7 @@ class ExecutiveSummary {
 }
 
 final executiveSummaryProvider = FutureProvider<ExecutiveSummary?>((ref) async {
-  final dio = ref.read(apiClientProvider);
+  final dio = ref.watch(apiClientProvider);
   final response = await dio.get<dynamic>('/analytics/executive-summary');
   if (response.data is Map<String, dynamic>) return ExecutiveSummary.fromJson(response.data as Map<String, dynamic>);
   throw StateError('Invalid executive summary response');

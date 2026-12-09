@@ -20,7 +20,7 @@ class RepOption {
 /// stricter rule web itself doesn't enforce.
 final repOptionsProvider = FutureProvider<List<RepOption>>((ref) async {
   try {
-    final response = await ref.read(apiClientProvider).get<dynamic>('/admin/users');
+    final response = await ref.watch(apiClientProvider).get<dynamic>('/admin/users');
     final data = response.data;
     final raw = data is Map ? data['users'] : null;
     if (raw is! List) return const [];

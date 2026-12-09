@@ -39,7 +39,7 @@ class RepRoi {
 }
 
 final _repRoiProvider = FutureProvider<List<RepRoi>>((ref) async {
-  final dio = ref.read(apiClientProvider);
+  final dio = ref.watch(apiClientProvider);
   final r = await dio.get<dynamic>('/analytics/rep-roi');
   final list = r.data is Map ? r.data['reps'] : r.data;
   if (list is! List) throw StateError('Invalid rep ROI response');

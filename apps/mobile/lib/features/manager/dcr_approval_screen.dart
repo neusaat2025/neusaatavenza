@@ -12,7 +12,7 @@ import '../../shared/widgets/skeleton.dart';
 import 'manager_models.dart';
 
 final _pendingDcrProvider = FutureProvider<List<PendingDcr>>((ref) async {
-  final dio = ref.read(apiClientProvider);
+  final dio = ref.watch(apiClientProvider);
   final r = await dio.get<dynamic>(
     '/dcr',
     queryParameters: {'status': 'submitted', 'limit': 100},

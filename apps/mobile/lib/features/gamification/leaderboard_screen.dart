@@ -18,7 +18,7 @@ final _periodProvider = StateProvider<LbPeriod>((_) => LbPeriod.week);
 
 final _leaderboardProvider =
     FutureProvider.family<List<LeaderboardEntry>, LbPeriod>((ref, period) async {
-  final dio = ref.read(apiClientProvider);
+  final dio = ref.watch(apiClientProvider);
   final r = await dio.get<dynamic>('/gamification/leaderboard',
       queryParameters: {'period': period.query});
   final data = r.data is Map ? r.data['entries'] : r.data;

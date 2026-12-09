@@ -111,7 +111,7 @@ class NotificationsNotifier extends AsyncNotifier<List<AppNotification>> {
       // No widgets binding (plain unit tests): the timer still refreshes.
     }
     ref.onDispose(() => lifecycle?.dispose());
-    final r = await ref.read(apiClientProvider).get<dynamic>('/notifications');
+    final r = await ref.watch(apiClientProvider).get<dynamic>('/notifications');
     final list = r.data is Map ? r.data['rows'] : r.data;
     if (list is! List) throw StateError('Invalid notifications response');
     return list

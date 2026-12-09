@@ -21,7 +21,7 @@ import '../companion/avi_dashboard_header.dart';
 import '../field_day/field_day_status_card.dart';
 
 final managerTeamStatusProvider = FutureProvider<List<RepStatus>>((ref) async {
-  final dio = ref.read(apiClientProvider);
+  final dio = ref.watch(apiClientProvider);
   final response = await dio.get<dynamic>('/team/status');
   final list = response.data is Map ? response.data['reps'] : response.data;
   if (list is! List) throw StateError('Invalid team status response');
@@ -29,7 +29,7 @@ final managerTeamStatusProvider = FutureProvider<List<RepStatus>>((ref) async {
 });
 
 final managerCoverageGapsProvider = FutureProvider<List<CoverageGap>>((ref) async {
-  final dio = ref.read(apiClientProvider);
+  final dio = ref.watch(apiClientProvider);
   final response = await dio.get<dynamic>('/team/coverage-gaps');
   final list = response.data is Map ? response.data['gaps'] : response.data;
   if (list is! List) throw StateError('Invalid coverage gaps response');

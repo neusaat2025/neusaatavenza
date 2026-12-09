@@ -17,6 +17,7 @@ import {
 } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { uploadFile } from "../../lib/storage.js";
+import { transferToTerritory } from "../sample-stock.service.js";
 import { demoDeckPdf, demoSlidePng } from "./demo-files.js";
 
 let prisma: PrismaClient;
@@ -110,6 +111,10 @@ const VISIT_NOTES = [
   "Discussed dosage protocol for elderly patients.",
 ];
 
+/** Products that are also free samples, and units put on each Headquarter shelf. */
+const DEMO_SAMPLE_PRODUCTS = 6;
+const DEMO_SHELF_UNITS = 80;
+
 export interface DemoPerson { email: string; name: string }
 export interface SfaPeople {
   password: string;
@@ -179,6 +184,13 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
   await prisma.stockistInventory.deleteMany({ where: { tenantId: tenant.id } });
   await prisma.chemist.deleteMany({ where: { tenantId: tenant.id } });
   await prisma.stockist.deleteMany({ where: { tenantId: tenant.id } });
+  // Sample stock and plans point at batches and products without cascading.
+  await prisma.samplePlan.deleteMany({ where: { tenantId: tenant.id } });
+  await prisma.inventoryException.deleteMany({ where: { tenantId: tenant.id } });
+  await prisma.inventoryBatchMovement.deleteMany({ where: { tenantId: tenant.id } });
+  await prisma.sampleStockTxn.deleteMany({ where: { tenantId: tenant.id } });
+  await prisma.territorySampleStock.deleteMany({ where: { tenantId: tenant.id } });
+  await prisma.orderAllocation.deleteMany({ where: { tenantId: tenant.id } });
   await prisma.productBatch.deleteMany({ where: { tenantId: tenant.id } });
   await prisma.salesScheme.deleteMany({ where: { tenantId: tenant.id } });
   await prisma.product.deleteMany({ where: { tenantId: tenant.id } });
@@ -307,7 +319,7 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
     { name: "PulmoClear",      category: "Pulmonology", mrp: 210, pts: 168, ptr: 189, reorderThreshold: 45, hsnCode: "3004", gstPercent: 12, packSize: 10, principalIdx: 1 },
   ];
   const products = await Promise.all(
-    productDefs.map((p) =>
+    productDefs.map((p, index) =>
       prisma.product.create({
         data: {
           tenantId: tenant.id,
@@ -317,6 +329,8 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
           reorderThreshold: p.reorderThreshold,
           stock: int(p.reorderThreshold + 50, p.reorderThreshold + 500),
           hsnCode: p.hsnCode, gstPercent: p.gstPercent, packSize: p.packSize,
+          // The first products are handed out as free samples too.
+          sampleEnabled: index < DEMO_SAMPLE_PRODUCTS,
         },
       }),
     ),
@@ -348,6 +362,40 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
       }),
     ]),
   );
+
+  /* ─── FREE-SAMPLE STOCK ───────────────────────────────────────────────── */
+  // Samples screens and tour-plan sample planning read the Headquarter shelf,
+  // which is filled only by a transfer from free-sample batches. Without this the
+  // demo showed no sample stock anywhere (2026-12-09). Fixed numbers, so the
+  // seeded random data after this point is unchanged.
+  console.log("[demo] free-sample stock…");
+  const sampleProducts = products.slice(0, DEMO_SAMPLE_PRODUCTS);
+  for (const [index, product] of sampleProducts.entries()) {
+    for (const [lot, months, units] of [["A", 10, 600], ["B", 20, 400]] as const) {
+      await prisma.productBatch.create({
+        data: {
+          tenantId: tenant.id, productId: product.id, stockClass: "free_sample",
+          batchNo: `FS${index + 1}${lot}`,
+          manufacturedDate: daysAgo(60),
+          expiryDate: new Date(Date.now() + months * 30 * 86_400_000),
+          quantity: units, availableQty: units,
+          status: BatchStatus.active,
+        },
+      });
+    }
+  }
+  // Through the same service as Samples > Transfer, so the ledger and batch
+  // movements match the shelf.
+  for (const territory of territories) {
+    for (const product of sampleProducts) {
+      const moved = await transferToTerritory({
+        tenantId: tenant.id, territoryId: territory.id, productId: product.id,
+        quantity: DEMO_SHELF_UNITS, note: "Opening demo stock",
+        actor: { userId: manager.id, role: Role.manager },
+      });
+      if (!moved.ok) throw new Error(`Demo sample transfer failed for ${product.name}: only ${moved.available} available.`);
+    }
+  }
 
   /* ─── SALES SCHEME ────────────────────────────────────────────────────── */
   console.log("[demo] schemes…");

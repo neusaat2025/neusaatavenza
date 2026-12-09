@@ -63,6 +63,27 @@ describe.skipIf(!url)("demo company (real database)", { timeout: 120_000 }, asyn
     expect(await prisma.doctor.count({ where: { tenantId: tenant.id, territoryId: null } })).toBe(0);
   });
 
+  // Samples and sample planning were empty (2026-12-09): no demo product was a
+  // sample and no free-sample stock existed, so no shelf had anything to plan.
+  it("stocks every rep's Headquarter with free samples they can plan", async () => {
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });
+    expect(await prisma.product.count({ where: { tenantId: tenant.id, sampleEnabled: true } })).toBeGreaterThan(0);
+    expect(await prisma.productBatch.count({ where: { tenantId: tenant.id, stockClass: "free_sample", status: "active" } })).toBeGreaterThan(0);
+    const reps = await prisma.user.findMany({ where: { tenantId: tenant.id, role: "mr" } });
+    for (const rep of reps) {
+      const territories = await prisma.repTerritoryAssignment.findMany({ where: { tenantId: tenant.id, repId: rep.id } });
+      expect(territories.length, rep.email).toBeGreaterThan(0);
+      for (const { territoryId } of territories) {
+        const shelf = await prisma.territorySampleStock.aggregate({ where: { tenantId: tenant.id, territoryId }, _sum: { onHand: true } });
+        expect(shelf._sum.onHand ?? 0, `${rep.email} ${territoryId}`).toBeGreaterThan(0);
+      }
+    }
+    // Every unit on a shelf came through the ledger, as a real transfer does.
+    const moved = await prisma.sampleStockTxn.aggregate({ where: { tenantId: tenant.id, type: "transfer_in" }, _sum: { quantity: true } });
+    const onHand = await prisma.territorySampleStock.aggregate({ where: { tenantId: tenant.id }, _sum: { onHand: true } });
+    expect(moved._sum.quantity).toBe(onHand._sum.onHand);
+  });
+
   // e-Detailing showed "Service issue" (2026-12-07): the demo's detailing
   // items named files that were never uploaded, so the offline download failed.
   it("uploads a real file for every e-Detailing item", async () => {

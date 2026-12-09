@@ -475,8 +475,11 @@ class _QuickActions extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final aiAllowed =
-        ref.watch(permissionsProvider).valueOrNull?.canAi() == true;
+    final perms = ref.watch(permissionsProvider).valueOrNull;
+    final aiAllowed = perms?.canAi() == true;
+    // Orders and RCPA are Pro features: no shortcut when the plan leaves them out.
+    final canOrder = perms?.can('secondary_orders', AccessLevel.write) == true;
+    final canRcpa = perms?.can('rcpa', AccessLevel.write) == true;
     return ResponsiveGrid(
       minItemWidth: 140,
       maxColumns: 4,
@@ -496,6 +499,7 @@ class _QuickActions extends ConsumerWidget {
           color: AppColors.sales500,
           onTap: () => context.push('/doctors'),
         ),
+        if (canOrder)
         QuickActionCard(
           title: 'Place Order',
           subtitle: 'POB Entry',
@@ -517,6 +521,7 @@ class _QuickActions extends ConsumerWidget {
           color: AppColors.info,
           onTap: () => context.push('/tour-plan'),
         ),
+        if (canRcpa)
         QuickActionCard(
           title: 'RCPA Entry',
           subtitle: 'Competitor rx',

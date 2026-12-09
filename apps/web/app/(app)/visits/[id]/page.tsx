@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { usePermStore } from "@/stores/permStore";
 import Link from "next/link";
 import { quantityText } from '@/lib/product-units';
 import { Suspense, use, useEffect, useState } from "react";
@@ -41,6 +42,8 @@ function VisitDetailPageContent({ params }: { params: Promise<{ id: string }> })
   const router = useRouter();
   const qc = useQueryClient();
   const searchParams = useSearchParams();
+  // Samples is a Pro feature: no section when the plan leaves it out.
+  const canSamples = usePermStore((s) => s.can("samples"));
   const { data, isLoading, error } = useQuery({
     queryKey: ["visit", id],
     queryFn: () => fetchVisitDetail(id),
@@ -211,7 +214,7 @@ function VisitDetailPageContent({ params }: { params: Promise<{ id: string }> })
             )}
           </div>
 
-          <div className="pr-panel p-6">
+          {canSamples && <div className="pr-panel p-6">
             <SectionEyebrow label="Samples" />
             {data.samples.length === 0 ? (
               <div className="mt-3 text-sm" style={{ color: "var(--pr-text-secondary)" }}>No samples logged for this visit.</div>
@@ -228,7 +231,7 @@ function VisitDetailPageContent({ params }: { params: Promise<{ id: string }> })
                 ))}
               </ul>
             )}
-          </div>
+          </div>}
 
           <div className="pr-panel p-6">
             <SectionEyebrow label="Expenses" />

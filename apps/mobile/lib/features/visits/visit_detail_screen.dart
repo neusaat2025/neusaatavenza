@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../core/api/visits_api.dart';
+import '../../core/rbac/permissions.dart';
 import '../../core/theme/tokens.dart';
 import '../../shared/widgets/adaptive_layout.dart';
 import '../../shared/widgets/app_snack.dart';
@@ -160,8 +161,11 @@ class _VisitDetailScreenState extends ConsumerState<VisitDetailScreen> {
           const SizedBox(height: AppSpacing.md),
           _dcr(visit.dcr!),
         ],
-        const SizedBox(height: AppSpacing.md),
-        _samples(visit, scheme),
+        // Samples is a Pro feature: no section when the plan leaves it out.
+        if (ref.watch(permissionsProvider).valueOrNull?.can('samples') == true) ...[
+          const SizedBox(height: AppSpacing.md),
+          _samples(visit, scheme),
+        ],
         if (visit.expenses.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.md),
           _expenses(visit, scheme),

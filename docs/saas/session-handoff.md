@@ -114,3 +114,13 @@ Every change is per company; nothing in one company affects another.
 - **Access Control:** only the owner (`super_admin`) can save the matrix; unknown modules are refused; the page is read-only for others and asks for confirmation before granting sensitive modules (`apps/web/lib/rbacWarnings.ts`).
 - **Branding:** a company sets only its display name and logo (PNG, JPG or WebP, at most 2 MB, re-encoded to a 256 px PNG). The app name, subtitle and browser title are always "Neusaat Avenza" (`lib/company-branding.ts`), on web and mobile (`tenant_branding.dart` ignores any stored product name). The name and logo show in the menu header on web and mobile and on order documents.
 
+
+## Plan-by-plan test: features outside the plan hidden everywhere (2026-12-09)
+
+Tracker: `neusaatavenza-demo\uat\Avenza-Plan-Test-Tracker.xlsx` (outside the repo; built by `uat\scripts\build_plan_tracker.py`, results by `fill_plan_results.py`, screenshots in `uat\plan-test`). Menus and typed addresses were already right on every plan; the leaks were sections inside other screens.
+- **One rule per client:** mobile `PermissionState.can(module)`, web `usePermStore(s => s.can)`. Mobile visit steps come from `features/visits/visit_steps.dart` (E-detailing ← `detailing`, Samples ← `samples` write, RCPA and Prescription ← `rcpa` write); hidden steps send nothing.
+- **Guarded inner sections:** listed in `apps/mobile/test/plan_inner_sections_test.dart` and `apps/web/lib/planInnerSections.test.ts`. A new Pro section inside another screen belongs in those lists.
+- **Server:** tour-plan save, added days and resubmit refuse sample or e-detailing plans without the module (`services/tour-plan-features.ts`). Prescription intent checks that the product belongs to the company.
+- **Web tour plan can now plan samples** per doctor (`components/tour-plan/PlanSamplesPanel.tsx`, same `/samples/availability` shelf as mobile; batches picked at save).
+- **Open:** the demo company has no sample products or free-sample stock, so Samples and sample planning look empty to prospects (BUG-16). A save with stock was never tried for the same reason.
+- **Mobile debug builds on a real device** need `--dart-define=API_BASE=http://localhost:4300/api/v1 --dart-define=WEB_APP_URL=http://localhost:3300` with `adb reverse`; the local `.env` points at the emulator address 10.0.2.2.

@@ -1,5 +1,6 @@
 "use client";
 
+import { usePermStore } from "@/stores/permStore";
 import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -228,6 +229,8 @@ function SuggestedRoute({ slots, onReorder, saving }: {
 /* ── page ─────────────────────────────────────────────────────────────── */
 export default function DailyPlanPage() {
   const role = useAuthStore((s) => s.user?.role);
+  // Samples is a Pro feature: no card when the company's plan leaves it out.
+  const canSamples = usePermStore((s) => s.can("samples"));
   const isManager = role === "manager" || role === "admin" || role === "super_admin";
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -542,7 +545,7 @@ export default function DailyPlanPage() {
             {/* Samples recorded against today's field visits. Monthly generated
                 doctor budgets are intentionally kept in Samples, not presented
                 here as today's activity or usable territory stock. */}
-            {plan.workType === "field" && <div className="pr-card p-5">
+            {plan.workType === "field" && canSamples && <div className="pr-card p-5">
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="flex items-center gap-2 font-semibold"><Pill size={16} /> Samples given today</h2>
                 {sampleUnits > 0 && <Badge tone="brand">{quantitySummary(plan.samplesGiven.map(s => ({quantity:s.quantity, product:s.unitSnapshot})))}</Badge>}

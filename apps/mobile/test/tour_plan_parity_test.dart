@@ -13,6 +13,7 @@ import 'package:pharmarep_mobile/core/api/territories_api.dart';
 import 'package:pharmarep_mobile/core/api/samples_api.dart';
 import 'package:pharmarep_mobile/core/api/tour_plan_api.dart';
 import 'package:pharmarep_mobile/core/api/visits_api.dart';
+import 'package:pharmarep_mobile/core/rbac/permissions.dart';
 import 'package:pharmarep_mobile/core/theme/app_theme.dart';
 import 'package:pharmarep_mobile/features/tour_plan/day_editor_sheet.dart';
 import 'package:pharmarep_mobile/features/tour_plan/plan_review_sheet.dart';
@@ -626,24 +627,39 @@ void main() {
       'days': [fullDayJson()],
     });
 
-    Future<void> pumpReview(WidgetTester tester, TourPlan p, {bool canAct = true}) async {
+    Future<void> pumpReview(WidgetTester tester, TourPlan p, {bool canAct = true, bool pro = true}) async {
       tester.view.physicalSize = const Size(420, 1400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.light(),
-        home: Scaffold(
-          body: PlanReviewSheet(
-            plan: p,
-            canAct: canAct,
-            doctorName: (id) => 'Dr $id',
+      await tester.pumpWidget(ProviderScope(
+        overrides: [permissionsProvider.overrideWith(pro ? _ProPlan.new : _CorePlan.new)],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: PlanReviewSheet(
+              plan: p,
+              canAct: canAct,
+              doctorName: (id) => 'Dr $id',
+            ),
           ),
         ),
       ));
       await tester.pump();
     }
+
+    testWidgets('Pro shows the Samples and Detailing tiles', (tester) async {
+      await pumpReview(tester, plan);
+      expect(find.text('Samples'), findsOneWidget);
+      expect(find.text('Detailing'), findsOneWidget);
+    });
+
+    testWidgets('Core shows neither tile', (tester) async {
+      await pumpReview(tester, plan, pro: false);
+      expect(find.text('Samples'), findsNothing);
+      expect(find.text('Detailing'), findsNothing);
+    });
 
     testWidgets('summarises the plan the manager is deciding on', (tester) async {
       await pumpReview(tester, plan);
@@ -721,4 +737,15 @@ void main() {
       expect(formatMonth('2026-01'), 'January 2026');
     });
   });
+}
+
+class _ProPlan extends PermissionsNotifier {
+  @override
+  Future<PermissionState> build() async => const PermissionState(
+      loaded: true, permissions: {'samples': AccessLevel.write, 'detailing': AccessLevel.read});
+}
+
+class _CorePlan extends PermissionsNotifier {
+  @override
+  Future<PermissionState> build() async => const PermissionState(loaded: true);
 }

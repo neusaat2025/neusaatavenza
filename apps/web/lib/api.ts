@@ -2191,6 +2191,25 @@ export interface SampleLedgerEntry {
   visitId: string | null;
 }
 
+export interface SampleAvailabilityProduct {
+  productId: string;
+  productName: string;
+  onHand: number;
+  reserved: number;
+  available: number;
+  unitVersion?: number;
+}
+
+/** The one Headquarter shelf a plan for this date and doctor draws on. */
+export async function fetchSampleAvailability(params: { date: string; doctorId: string }): Promise<{
+  territoryId: string | null;
+  territoryName: string | null;
+  products?: SampleAvailabilityProduct[];
+  message: string | null;
+}> {
+  return api("/samples/availability", { query: { date: new Date(`${params.date}T00:00:00`).toISOString(), doctorId: params.doctorId } });
+}
+
 export async function fetchSampleStock(params?: {
   territoryId?: string;
   productId?: string;

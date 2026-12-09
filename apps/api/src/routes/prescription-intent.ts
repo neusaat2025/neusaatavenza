@@ -20,6 +20,11 @@ export const prescriptionIntentRoutes: FastifyPluginAsync = async (app) => {
       select: { id: true },
     });
     if (!visit) return reply.code(404).send({ error: 'visit not found' });
+    const product = await prisma.product.findFirst({
+      where: { id: parsed.data.productId, tenantId },
+      select: { id: true },
+    });
+    if (!product) return reply.code(404).send({ error: 'product not found' });
 
     return prisma.prescriptionIntent.create({
       data: {

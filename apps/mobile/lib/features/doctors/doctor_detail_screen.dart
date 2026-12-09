@@ -199,9 +199,11 @@ class _DoctorDetailScreenState extends ConsumerState<DoctorDetailScreen> {
             : '')
         : null;
     final aiAllowed = ref.watch(permissionsProvider).valueOrNull?.canAi() == true;
+    // RCPA is a Pro feature: no tab when the company's plan leaves it out.
+    final rcpaAllowed = ref.watch(permissionsProvider).valueOrNull?.can('rcpa') == true;
     final tabs = <Tab>[
       const Tab(text: 'History'),
-      const Tab(text: 'RCPA'),
+      if (rcpaAllowed) const Tab(text: 'RCPA'),
       if (aiAllowed) const Tab(text: 'Visit Prep'),
       const Tab(text: 'Info'),
     ];
@@ -258,7 +260,7 @@ class _DoctorDetailScreenState extends ConsumerState<DoctorDetailScreen> {
         body: TabBarView(
           children: [
             _HistoryTab(visits: visits),
-            _RcpaTab(doctorId: widget.doctorId),
+            if (rcpaAllowed) _RcpaTab(doctorId: widget.doctorId),
             if (aiAllowed) _VisitPrepTab(doctorId: widget.doctorId, input: _buildInput(d)),
             _InfoTab(doctor: d),
           ],

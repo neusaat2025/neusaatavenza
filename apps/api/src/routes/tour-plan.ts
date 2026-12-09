@@ -15,6 +15,7 @@ import { reconcileTourPlanSamples, TourPlanSampleError } from "../services/tour-
 import { reconcileTourPlanDetailing } from "../services/tour-plan-detailing.service.js";
 import { isCustodian } from "../services/inventory-custody.service.js";
 import { accessAtLeast, permissionForUser } from "./rbac.js";
+import { assertPlanningFeatures } from "../services/tour-plan-features.js";
 import { placementView } from "../services/client-org-placement.service.js";
 import { workDateFor } from "../services/field-day.service.js";
 
@@ -937,6 +938,7 @@ export const tourPlanRoutes: FastifyPluginAsync = async (app) => {
     const { month, days, expectedVersion, sampleSnapshotVersion, detailingSnapshotVersion } = parsed.data;
 
     await validatePlannedClients(req.user, days);
+    await assertPlanningFeatures(req.user, days, permissionForUser);
 
     const hasSampleSnapshot = sampleSnapshotVersion === 1
       || days.some((day) => day.sampleSelections !== undefined);
@@ -1056,6 +1058,7 @@ export const tourPlanRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(409).send({ error: "date_not_blank", message: "Populated dates require the normal revision workflow.", dates: occupiedDates });
     }
     await validatePlannedClients(req.user, parsed.data.days);
+    await assertPlanningFeatures(req.user, parsed.data.days, permissionForUser);
     const nonFieldWithoutPurpose = parsed.data.days.find((day) =>
       ["office", "meeting", "training", "travel"].includes(day.workType)
       && ((day.notes ?? "").trim().length < 5 || (day.notes ?? "").trim().length > 1000));
@@ -1200,6 +1203,7 @@ export const tourPlanRoutes: FastifyPluginAsync = async (app) => {
     const occupied = new Set(existing.tourPlan.days.map((day) => day.date.toISOString().slice(0, 10)));
     if (dates.some((date) => occupied.has(date))) return reply.code(409).send({ error: "date_not_blank", dates: dates.filter((date) => occupied.has(date)) });
     await validatePlannedClients(req.user, parsed.data.days);
+    await assertPlanningFeatures(req.user, parsed.data.days, permissionForUser);
     const missingPurpose = parsed.data.days.find((day) =>
       ["office", "meeting", "training", "travel"].includes(day.workType)
       && ((day.notes ?? "").trim().length < 5 || (day.notes ?? "").trim().length > 1000));

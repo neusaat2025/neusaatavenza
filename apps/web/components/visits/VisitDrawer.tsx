@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { usePermStore } from "@/stores/permStore";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -273,6 +274,8 @@ export function VisitDrawer({ visitId, onClose, onOpenDcr }: Props) {
 /* ---------- Inner body ---------- */
 
 function VisitBody({ data, onOpenDcr }: { data: VisitDetail; onOpenDcr?: (id: string) => void }) {
+  // Samples is a Pro feature: no section when the plan leaves it out.
+  const canSamples = usePermStore((s) => s.can("samples"));
   return (
     <div className="divide-y" style={{ borderColor: "var(--pr-border)" }}>
       {/* Visit info */}
@@ -345,7 +348,7 @@ function VisitBody({ data, onOpenDcr }: { data: VisitDetail; onOpenDcr?: (id: st
       )}
 
       {/* Samples */}
-      <div className="px-5 py-4">
+      {canSamples && <div className="px-5 py-4">
         <div className="flex items-center gap-2">
           <Package size={14} style={{ color: "var(--pr-text-muted)" }} />
           <SectionLabel>Samples</SectionLabel>
@@ -375,7 +378,7 @@ function VisitBody({ data, onOpenDcr }: { data: VisitDetail; onOpenDcr?: (id: st
             ))}
           </ul>
         )}
-      </div>
+      </div>}
 
       {/* Expenses */}
       {data.expenses.length > 0 && (

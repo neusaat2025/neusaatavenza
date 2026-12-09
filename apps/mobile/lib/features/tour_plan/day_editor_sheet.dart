@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../core/api/territories_api.dart';
 import '../../core/api/tour_plan_api.dart';
 import '../../core/api/visits_api.dart';
+import '../../core/rbac/permissions.dart';
 import '../../core/theme/tokens.dart';
 import '../../shared/sheet_insets.dart';
 import '../../shared/widgets/pr_badge.dart';
@@ -268,7 +269,7 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
       // Dropped along with the stops on a non-field day, and dropped for
       // any doctor no longer on the day — otherwise removing a doctor would
       // leave their samples reserved against a call that is not happening.
-      samplePlans: isField
+      samplePlans: isField && _canPlanSamples
           ? [
               for (final entry in _samples.entries)
                 if (_selection.doctors.contains(entry.key))
@@ -277,7 +278,7 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
                       : line),
             ]
           : const [],
-      detailingPlans: isField
+      detailingPlans: isField && _canPlanDetailing
           ? [for (final entry in _detailings.entries)
               if (entry.key.split(':').length == 2 &&
                   _selectionForType(entry.key.split(':').first).contains(entry.key.split(':').last))
@@ -320,6 +321,7 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(permissionsProvider); // planning options follow the plan
     final scheme = Theme.of(context).colorScheme;
     final historicalDay = widget.existing?.workType == 'leave' ||
         widget.existing?.workType == 'holiday';
@@ -644,11 +646,17 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
   /// The optimiser was previously the only thing that could set `routeOrder`,
   /// and the result was never shown — so a rep who knew the area better than
   /// OSRM had no way to say so.
+  /// Sample and e-detailing planning are Pro features (Samples, e-Detailing).
+  bool get _canPlanSamples =>
+      ref.read(permissionsProvider).valueOrNull?.can('samples', AccessLevel.write) == true;
+  bool get _canPlanDetailing =>
+      ref.read(permissionsProvider).valueOrNull?.can('detailing') == true;
+
   Widget _clientPlanningActions(String id, bool editable) {
     return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                    if (_selection.doctors.contains(id)) _PlannedSamplesLine(
+                    if (_canPlanSamples && _selection.doctors.contains(id)) _PlannedSamplesLine(
                           doctorId: id,
                           date: widget.date,
                           editable: editable,
@@ -668,7 +676,7 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
                             }
                           }),
                         ),
-                    _PlanDetailingChip(
+                    if (_canPlanDetailing) _PlanDetailingChip(
                       targetType: _typeForId(id), targetId: id, editable: editable,
                       draft: _detailings['${_typeForId(id)}:$id'] ?? const [],
                       suggestedProductIds: _selection.doctors.contains(id)
@@ -684,7 +692,7 @@ class _DayEditorSheetState extends ConsumerState<DayEditorSheet> {
   /// The day's visiting order, reorderable by hand.
   ///
   /// The optimiser was previously the only thing that could set `routeOrder`,
-  /// and the result was never shown ? so a rep who knew the area better than
+  /// and the result was never shown, so a rep who knew the area better than
   /// OSRM had no way to say so.
   Widget _sequence(ColorScheme scheme, bool editable) {
     final ids = _routeOrder ?? _selectedIds.toList();

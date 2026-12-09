@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { usePermStore } from "@/stores/permStore";
 import Link from "next/link";
 import { quantitySummary,quantityText } from '@/lib/product-units';
 import { AnimatePresence, motion } from "motion/react";
@@ -620,6 +621,12 @@ function Row({
 
 function OverviewTab({ data }: { data: DcrDetail }) {
   const day = data.day;
+  // Samples, orders, RCPA and e-detailing are Pro features: left out when the
+  // company's plan does not include them.
+  const can = usePermStore((st) => st.can);
+  const canSamples = can("samples");
+  const canOrders = can("orders") || can("secondary_orders");
+  const canRcpa = can("rcpa");
   if (day) return (
     <div className="space-y-5">
       <Section title="Workflow">
@@ -645,9 +652,9 @@ function OverviewTab({ data }: { data: DcrDetail }) {
         <Row icon={MapPin} label="Distance / duration" value={`${day.session.distanceKm} km · ${day.session.minutesWorked} minutes`} />
       </Section>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Tile label="Samples" value={quantitySummary(day.samples.map(sample => ({quantity:sample.quantity,product:sample.unitSnapshot})))} />
-        <Tile label="Orders" value={day.orders.length} />
-        <Tile label="RCPA" value={day.rcpa.length} />
+        {canSamples && <Tile label="Samples" value={quantitySummary(day.samples.map(sample => ({quantity:sample.quantity,product:sample.unitSnapshot})))} />}
+        {canOrders && <Tile label="Orders" value={day.orders.length} />}
+        {canRcpa && <Tile label="RCPA" value={day.rcpa.length} />}
         <Tile label="Expenses" value={`₹${day.expenseTotal.toLocaleString("en-IN")}`} />
       </div>
       {day.gaps.length > 0 && <Section title="Review reasons">
@@ -736,7 +743,7 @@ function OverviewTab({ data }: { data: DcrDetail }) {
             : v?.doctor.city ?? "—"
         }
       />
-      <div className="mt-4">
+      {canSamples && <div className="mt-4">
         <div className="flex items-center gap-2 mb-2">
           <Package size={14} style={{ color: "var(--pr-text-muted)" }} />
           <div
@@ -766,7 +773,7 @@ function OverviewTab({ data }: { data: DcrDetail }) {
             ))}
           </ul>
         )}
-      </div>
+      </div>}
       <div className="mt-5">
         <div
           className="text-xs uppercase tracking-wider mb-1"
@@ -824,6 +831,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
  */
 function ActivityTab({ data }: { data: DcrDetail }) {
   const day = data.day;
+  const canDetailing = usePermStore((st) => st.can("detailing"));
   const visits = day?.visits ?? [];
 
   return (
@@ -910,7 +918,7 @@ function ActivityTab({ data }: { data: DcrDetail }) {
         </ol>
       )}
 
-      {day?.detailingSummary && (
+      {canDetailing && day?.detailingSummary && (
         <Section title="E-detailing plan vs actual">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Tile label="Planned" value={day.detailingSummary.planned} />

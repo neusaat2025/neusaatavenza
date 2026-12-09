@@ -18,6 +18,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { OrgRoutePlanner } from "@/components/tour-plan/OrgRoutePlanner";
+import { PlanSamplesPanel } from "@/components/tour-plan/PlanSamplesPanel";
 import { useToast } from "@/components/ui/Toast";
 import { useAuthStore } from "@/stores/authStore";
 import { usePermStore } from "@/stores/permStore";
@@ -35,6 +36,7 @@ import {
   type TourPlanDay, type WorkType, type TourPlan, type Doctor, type NearbyStop,
   type TourPlanClientType,
   type TourPlanDetailingSelection,
+  type TourPlanSampleSelection,
 } from "@/lib/api";
 
 /* ── constants ────────────────────────────────────────────────────────── */
@@ -384,6 +386,10 @@ function DayEditorModal({
   onDelete?: () => void;
 }) {
   const [workType, setWorkType] = useState<WorkType>(existing?.workType ?? "field");
+  // Sample and e-detailing planning are Pro features (Samples, e-Detailing).
+  const can = usePermStore((s) => s.can);
+  const canPlanSamples = can("samples");
+  const canPlanDetailing = can("detailing");
   const historicalDay = existing?.workType === "leave" || existing?.workType === "holiday";
   editable = editable && !historicalDay;
   const [picked, setPicked] = useState<Set<string>>(new Set(existing?.doctorIds ?? []));
@@ -399,11 +405,13 @@ function DayEditorModal({
   const [clientType, setClientType] = useState<TourPlanClientType>("doctor");
   const [planningMode, setPlanningMode] = useState<"browse" | "route" | "map">("browse");
   const [detailingSelections, setDetailingSelections] = useState<TourPlanDetailingSelection[]>(existing?.detailingSelections ?? []);
+  const [sampleSelections, setSampleSelections] = useState<TourPlanSampleSelection[]>(existing?.sampleSelections ?? []);
+  const [sampleTarget, setSampleTarget] = useState<{ id: string; name: string } | null>(null);
   const [detailingTarget, setDetailingTarget] = useState<{ type: TourPlanClientType; id: string; name: string } | null>(null);
   const [detailingSearch, setDetailingSearch] = useState("");
   const [detailingPage,setDetailingPage]=useState(1);
   useEffect(()=>setDetailingPage(1),[detailingSearch,detailingTarget?.id]);
-  const suggestedProductIds=[...new Set((existing?.sampleSelections ?? []).filter(sample=>detailingTarget?.type==='doctor' && sample.doctorId===detailingTarget.id).map(sample=>sample.productId))].sort();
+  const suggestedProductIds=[...new Set(sampleSelections.filter(sample=>detailingTarget?.type==='doctor' && sample.doctorId===detailingTarget.id).map(sample=>sample.productId))].sort();
   const {data:suggestedDetailings=[]}=useQuery({
     queryKey:['detailing','planned-product-suggestions',suggestedProductIds],
     enabled:!!detailingTarget && suggestedProductIds.length>0 && usePermStore.getState().can('detailing'),
@@ -595,6 +603,8 @@ function DayEditorModal({
     setPickedFarms(new Set());
     setDetailingSelections([]);
     setDetailingTarget(null);
+    setSampleSelections([]);
+    setSampleTarget(null);
     setNearbySelected(new Set());
     setNearbyStops([]);
     setRouteOrder(null);
@@ -619,6 +629,7 @@ function DayEditorModal({
     setPickedStockists(next.stockist);
     setPickedFarms(next.farm);
     setDetailingSelections((current) => current.filter((item) => next[item.targetType].has(item.targetId)));
+    setSampleSelections((current) => current.filter((sample) => next.doctor.has(sample.doctorId)));
   }
 
   function toggle(id: string) {
@@ -633,6 +644,10 @@ function DayEditorModal({
         next.delete(id);
         setDetailingSelections((current) => current.filter((item) => !(item.targetType === clientType && item.targetId === id)));
         if (detailingTarget?.type === clientType && detailingTarget.id === id) setDetailingTarget(null);
+        if (clientType === "doctor") {
+          setSampleSelections((current) => current.filter((sample) => sample.doctorId !== id));
+          if (sampleTarget?.id === id) setSampleTarget(null);
+        }
       } else next.add(id);
       return next;
     });
@@ -738,8 +753,8 @@ function DayEditorModal({
                   selected={{ doctor: picked, chemist: pickedChemists, stockist: pickedStockists, farm: pickedFarms }}
                   onApply={applyRouteSelection}
                   renderPlanningActions={client => <div className="flex flex-wrap items-center gap-2">
-                    {client.type === 'doctor' && <span className="text-xs">{(existing?.sampleSelections ?? []).filter(sample=>sample.doctorId===client.id).length} sample products planned</span>}
-                    <button type="button" className="pr-input text-xs" onClick={()=>{setDetailingSearch("");setDetailingTarget({type:client.type,id:client.id,name:client.name});}}>Plan e-detailing ? {detailingSelections.filter(item=>item.targetType===client.type && item.targetId===client.id).length}</button>
+                    {canPlanSamples && client.type === 'doctor' && <button type="button" className="pr-input text-xs" onClick={()=>{setDetailingTarget(null);setSampleTarget({id:client.id,name:client.name});}}>Plan samples · {sampleSelections.filter(sample=>sample.doctorId===client.id).length}</button>}
+                    {canPlanDetailing && <button type="button" className="pr-input text-xs" onClick={()=>{setSampleTarget(null);setDetailingSearch("");setDetailingTarget({type:client.type,id:client.id,name:client.name});}}>Plan e-detailing · {detailingSelections.filter(item=>item.targetType===client.type && item.targetId===client.id).length}</button>}
                   </div>}
                 />
               </div>
@@ -1011,12 +1026,20 @@ function DayEditorModal({
                     {isDoctor && client.tier && <Badge tone={client.tier === "A" ? "brand" : client.tier === "B" ? "info" : "neutral"}>{client.tier}</Badge>}
                     {isGap && <span className="rounded-md px-1.5 py-0.5 text-xs font-semibold" style={{ background: "color-mix(in srgb, var(--pr-warning-500) 14%, transparent)", color: "var(--pr-warning-500)" }}>Gap</span>}
                     {isPlanned && <span className="rounded-md px-1.5 py-0.5 text-xs font-semibold" style={{ background: "color-mix(in srgb, var(--pr-brand-500) 10%, transparent)", color: "var(--pr-brand-600)" }}>Planned</span>}
-                    {isPicked && (
+                    {isPicked && canPlanDetailing && (
                       <button type="button" className="rounded-md border px-2 py-1 text-xs font-semibold"
                         style={{ borderColor: "var(--pr-border)", color: "var(--pr-brand-600)" }}
                         onClick={(event) => { event.preventDefault(); event.stopPropagation();
-                          setDetailingTarget({ type: clientType, id: client.id, name: client.name }); }}>
+                          setSampleTarget(null); setDetailingTarget({ type: clientType, id: client.id, name: client.name }); }}>
                         E-detailing · {detailingSelections.filter((item) => item.targetType === clientType && item.targetId === client.id).length}
+                      </button>
+                    )}
+                    {isPicked && isDoctor && canPlanSamples && (
+                      <button type="button" className="rounded-md border px-2 py-1 text-xs font-semibold"
+                        style={{ borderColor: "var(--pr-border)", color: "var(--pr-brand-600)" }}
+                        onClick={(event) => { event.preventDefault(); event.stopPropagation();
+                          setDetailingTarget(null); setSampleTarget({ id: client.id, name: client.name }); }}>
+                        Samples · {sampleSelections.filter((sample) => sample.doctorId === client.id).length}
                       </button>
                     )}
                   </label>
@@ -1028,6 +1051,16 @@ function DayEditorModal({
                 </div>
               )}
             </div>
+            {sampleTarget && canPlanSamples && (
+              <PlanSamplesPanel
+                date={date}
+                doctor={sampleTarget}
+                saved={existing?.sampleSelections ?? []}
+                value={sampleSelections}
+                onChange={setSampleSelections}
+                onClose={() => setSampleTarget(null)}
+              />
+            )}
             {detailingTarget && (
               <div className="mt-3 rounded-(--pr-radius-md) border p-3" style={{ borderColor: "var(--pr-border)", background: "var(--pr-surface-raised)" }}>
                 <div className="mb-2 flex items-center justify-between gap-2">
@@ -1048,7 +1081,7 @@ function DayEditorModal({
                   {[...new Map([...suggestedDetailings.filter(asset=>[asset.title,asset.productName,asset.principalName,asset.type].some(value=>value?.toLowerCase().includes(detailingSearch.trim().toLowerCase()))),...(detailingLibrary?.items??[])].map(asset=>[asset.id,asset])).values()].sort((a,b)=>Number(suggestedProductIds.includes(b.productId??''))-Number(suggestedProductIds.includes(a.productId??'')) || a.title.localeCompare(b.title)).map((asset) => {
                     const checked = detailingSelections.some((item) => item.targetType === detailingTarget.type
                       && item.targetId === detailingTarget.id && item.assetId === asset.id);
-                    const suggestedProducts = new Set((existing?.sampleSelections ?? [])
+                    const suggestedProducts = new Set(sampleSelections
                       .filter((sample) => detailingTarget.type === "doctor" && sample.doctorId === detailingTarget.id)
                       .map((sample) => sample.productId));
                     const suggested = !!asset.productId && suggestedProducts.has(asset.productId);
@@ -1111,14 +1144,12 @@ function DayEditorModal({
                 estimatedKm: workType === 'field' ? estimatedKm : null,
                 jointWithId: existing?.jointWithId ?? null,
                 notes: notes.trim() || null,
-                // This web editor does not edit samples. Preserve selections
-                // for retained doctors so a route/note edit cannot release
-                // their reservations; removing a doctor intentionally clears
-                // that doctor's selections in the atomic snapshot.
-                sampleSelections: workType === 'field'
-                  ? (existing?.sampleSelections ?? []).filter((sample) => picked.has(sample.doctorId))
+                // Only doctors still on the day keep their samples; removing a
+                // doctor clears their selections in the atomic snapshot.
+                sampleSelections: workType === 'field' && canPlanSamples
+                  ? sampleSelections.filter((sample) => picked.has(sample.doctorId))
                   : [],
-                detailingSelections: workType === 'field'
+                detailingSelections: workType === 'field' && canPlanDetailing
                   ? detailingSelections.filter((item) => item.targetType === 'doctor' ? picked.has(item.targetId)
                     : item.targetType === 'chemist' ? pickedChemists.has(item.targetId)
                     : item.targetType === 'stockist' ? pickedStockists.has(item.targetId)
@@ -1222,6 +1253,7 @@ function ReviewModal({
   isSaving: boolean;
 }) {
   const [comment, setComment] = useState("");
+  const can = usePermStore((s) => s.can);
   const [mode, setMode] = useState<"view" | "reject">("view");
 
   const isRevisionRequest = plan.status === "revision_requested";
@@ -1254,8 +1286,9 @@ function ReviewModal({
             { label: "Field days",      value: review?.totals.fieldDays ?? fieldDays.length },
             { label: "All stops",       value: review?.totals.stops ?? totalStops },
             { label: "Doctors",         value: review?.totals.doctors ?? totalDocs },
-            { label: "Samples",    value: sampleSummary },
-            { label: "E-detailing",     value: review?.totals.detailingMaterials ?? totalDetailingMaterials },
+            // Pro features: no tile when the company's plan leaves them out.
+            ...(can("samples") ? [{ label: "Samples", value: sampleSummary }] : []),
+            ...(can("detailing") ? [{ label: "E-detailing", value: review?.totals.detailingMaterials ?? totalDetailingMaterials }] : []),
           ].map((s) => (
             <div key={s.label} className="rounded-(--pr-radius-md) border p-3 text-center" style={{ borderColor: "var(--pr-border)" }}>
               <div className="text-xs" style={{ color: "var(--pr-text-muted)" }}>{s.label}</div>

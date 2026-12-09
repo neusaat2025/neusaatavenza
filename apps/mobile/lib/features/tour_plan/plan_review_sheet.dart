@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/api/tour_plan_api.dart';
 import '../../core/models/product_units.dart';
+import '../../core/rbac/permissions.dart';
 import '../../core/theme/tokens.dart';
 import '../../shared/sheet_insets.dart';
 import '../../shared/widgets/pr_badge.dart';
@@ -25,7 +27,7 @@ class ReviewOutcome {
 /// lived on the manager's *own* plan, which the API auto-approves on submit —
 /// so they could never appear. A manager could not review a rep's plan on a
 /// phone even though the endpoints have always been there.
-class PlanReviewSheet extends StatefulWidget {
+class PlanReviewSheet extends ConsumerStatefulWidget {
   const PlanReviewSheet({
     required this.plan,
     required this.canAct,
@@ -40,10 +42,10 @@ class PlanReviewSheet extends StatefulWidget {
   final String Function(String id) doctorName;
 
   @override
-  State<PlanReviewSheet> createState() => _PlanReviewSheetState();
+  ConsumerState<PlanReviewSheet> createState() => _PlanReviewSheetState();
 }
 
-class _PlanReviewSheetState extends State<PlanReviewSheet> {
+class _PlanReviewSheetState extends ConsumerState<PlanReviewSheet> {
   final _comment = TextEditingController();
 
   /// Web's two-step reject flow: the reason is required, so it gets its own
@@ -60,6 +62,7 @@ class _PlanReviewSheetState extends State<PlanReviewSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final perms = ref.watch(permissionsProvider).valueOrNull;
     final scheme = Theme.of(context).colorScheme;
     final plan = widget.plan;
     final fieldDays = plan.days.where((d) => d.workType == 'field').toList();
@@ -113,10 +116,16 @@ class _PlanReviewSheetState extends State<PlanReviewSheet> {
                 children: [
                   _stat('All stops', review?.stopCount ?? totalStops),
                   const SizedBox(width: AppSpacing.sm),
-                  _stat('Samples', sampleSummary.isEmpty ? 'None' : sampleSummary),
-                  const SizedBox(width: AppSpacing.sm),
-                  _stat('Detailing', review?.detailingMaterials ??
-                    plan.days.fold<int>(0, (sum, day) => sum + day.detailingPlans.length)),
+                  // Pro features: no tile when the company's plan leaves them out.
+                  if (perms?.can('samples') == true) ...[
+                    const SizedBox(width: AppSpacing.sm),
+                    _stat('Samples', sampleSummary.isEmpty ? 'None' : sampleSummary),
+                  ],
+                  if (perms?.can('detailing') == true) ...[
+                    const SizedBox(width: AppSpacing.sm),
+                    _stat('Detailing', review?.detailingMaterials ??
+                      plan.days.fold<int>(0, (sum, day) => sum + day.detailingPlans.length)),
+                  ],
                 ],
               ),
               const SizedBox(height: AppSpacing.md),

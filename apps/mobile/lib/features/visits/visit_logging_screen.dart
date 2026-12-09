@@ -35,6 +35,7 @@ import '../../shared/widgets/pr_step_indicator.dart';
 import 'visit_outcome_ai_sheet.dart';
 import '../orders/quick_customer_order.dart';
 import 'visit_detailing_step.dart';
+import 'visit_steps.dart';
 import '../auth/auth_notifier.dart';
 import '../field_day/field_day_controller.dart';
 
@@ -150,14 +151,20 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
   /// A *planned* visit has none of them either — there is no outcome to record
   /// for something that has not happened yet.
   bool get _isDoctorVisit => _visitType == VisitTargetType.doctor;
-  bool get _capturesOutcome => _isDoctorVisit && !widget.plan;
-  bool get _capturesDetailing => !widget.plan;
-  int get _steps => widget.plan ? 3 : _capturesOutcome ? 7 : 4;
-  List<String> get _stepLabels => widget.plan
-      ? const ['Who', 'Details', 'Confirm']
-      : _capturesOutcome
-        ? const ['Who', 'Details', 'E-detailing', 'Samples', 'RCPA', 'Prescription', 'Confirm']
-        : const ['Who', 'Details', 'E-detailing', 'Confirm'];
+  PermissionState? get _perms => ref.read(permissionsProvider).valueOrNull;
+
+  /// Steps follow the company's plan and the user's role (see visit_steps.dart).
+  List<VisitStep> get _flow => visitStepsFor(
+        plan: widget.plan,
+        doctorVisit: _isDoctorVisit,
+        canDetailing: _perms?.can('detailing') ?? false,
+        canSamples: _perms?.can('samples', AccessLevel.write) ?? false,
+        canRcpa: _perms?.can('rcpa', AccessLevel.write) ?? false,
+      );
+  int get _steps => _flow.length;
+  VisitStep get _current => _flow[_step.clamp(0, _flow.length - 1)];
+  bool _has(VisitStep step) => _flow.contains(step);
+  bool get _canOrder => _perms?.can('secondary_orders', AccessLevel.write) ?? false;
 
   // Core
   VisitTargetType _visitType = VisitTargetType.doctor;
@@ -376,14 +383,14 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
           error: true);
       return;
     }
-    if (_capturesDetailing && _step == 2) {
+    if (_current == VisitStep.detailing) {
       final unresolved = _detailings.where((item) => item.planned && !item.resolved).toList();
       if (unresolved.isNotEmpty) {
         showAppSnack(context, 'Present or skip every planned e-detailing material before continuing.', error: true);
         return;
       }
     }
-    if (_capturesOutcome && _step == 3) {
+    if (_current == VisitStep.samples) {
       final invalid = _samples
           .where((sample) =>
               sample.product != null && sample.qty > sample.maxAvailable)
@@ -407,7 +414,7 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
   void _skip() {
     if (_step < _steps - 1) {
       setState(() {
-        if (_capturesOutcome && _step == 3) {
+        if (_current == VisitStep.samples) {
           // Here Skip means "none handed over", not "accept the planned
           // defaults". Keep planned rows at zero so Back still explains what
           // was expected, and discard only ad-hoc additions.
@@ -584,14 +591,15 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
       trailSamples = const [];
     }
 
-    final sampleEntries = buildVisitSamplesPayload(
+    // Send only what the flow offered: a step outside the plan sends nothing.
+    final sampleEntries = _has(VisitStep.samples) ? buildVisitSamplesPayload(
       _samples.map((s) => (productId: s.productId, qty: s.qty)),
-    );
+    ) : <Map<String, dynamic>>[];
     for (final entry in sampleEntries) {
       final units = _samples.firstWhere((sample)=>sample.productId == entry['productId']).product?.units;
       if (units != null) entry['unitVersion'] = units.version;
     }
-    final detailingEntries = _detailings.where((item) => item.resolved).map((item) => item.toJson()).toList();
+    final detailingEntries = !_has(VisitStep.detailing) ? <Map<String, dynamic>>[] : _detailings.where((item) => item.resolved).map((item) => item.toJson()).toList();
 
     final payload = <String, dynamic>{
       // visitType + the matching id field. The API has always accepted all
@@ -775,7 +783,7 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
       // The DCR sample trail is no longer posted here — it goes out inside the
       // visit payload, which the API already persists.
       // Doctor inventory balance — feeds carry suggestions on route planner
-      ...(_rcpaItems.where((r) => r.brand.isNotEmpty).map((r) => ref
+      ...(_rcpaItems.where((r) => _has(VisitStep.rcpa) && r.brand.isNotEmpty).map((r) => ref
           .read(rcpaApiProvider)
           .create(
             doctorId: doctorId,
@@ -788,7 +796,7 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
             visitId: visitId,
           )
           .catchError((_) {}))),
-      if (_prescription != null && _prescription!.productName.isNotEmpty)
+      if (_has(VisitStep.prescription) && _prescription != null && _prescription!.productName.isNotEmpty)
         ref
             .read(prescriptionApiProvider)
             .create(
@@ -802,10 +810,14 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
     ]);
   }
 
-  bool get _stepIsSkippable => _capturesOutcome && _step >= 3 && _step <= 5;
+  bool get _stepIsSkippable => _current.skippable;
 
   @override
   Widget build(BuildContext context) {
+    // Rebuild when permissions load or change; the step list depends on them.
+    ref.watch(permissionsProvider);
+    final flow = _flow;
+    if (_step >= flow.length) _step = flow.length - 1;
     return PopScope(
       canPop: _allowRoutePop,
       onPopInvokedWithResult: (didPop, _) {
@@ -828,7 +840,7 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 0),
-            child: PrStepIndicator(steps: _stepLabels, current: _step),
+            child: PrStepIndicator(steps: [for (final s in flow) s.label], current: _step),
           ),
           Container(
             margin: const EdgeInsets.symmetric(
@@ -917,7 +929,7 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
                   accompaniedBy: _accompaniedBy,
                   onAccompaniedBy: (c) => setState(() => _accompaniedBy = c),
                 ),
-                if (_capturesDetailing)
+                if (flow.contains(VisitStep.detailing))
                   VisitDetailingStep(
                     key: ValueKey('${_target?.type.wire ?? ''}:${_target?.id ?? ''}:${DateFormat('yyyy-MM-dd').format(_date)}'),
                     targetType: _target?.type.wire ?? _visitType.wire,
@@ -926,8 +938,8 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
                     items: _detailings,
                     onChanged: () { setState(() {}); unawaited(_persistDetailingDraft()); },
                   ),
-                // Doctor-only steps. A chemist visit skips straight to Confirm.
-                if (_capturesOutcome) ...[
+                // Doctor-only steps, each only when the plan includes it.
+                if (flow.contains(VisitStep.samples))
                   _StepSamples(
                     key: ValueKey(
                         '${_doctor?.id ?? ''}:${DateFormat('yyyy-MM-dd').format(_date)}'),
@@ -937,6 +949,7 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
                     date: _date,
                     onChanged: () => setState(() {}),
                   ),
+                if (flow.contains(VisitStep.rcpa)) ...[
                   _StepRcpa(
                     items: _rcpaItems,
                     onChanged: () => setState(() {}),
@@ -992,7 +1005,7 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
                       ),
                     ),
                   if (_stepIsSkippable) const SizedBox(width: AppSpacing.sm),
-                  if (_step == _steps - 1 && !widget.plan) ...[
+                  if (_step == _steps - 1 && !widget.plan && _canOrder) ...[
                     Expanded(
                       flex: 2,
                       child: OutlinedButton(

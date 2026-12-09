@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../../core/api/dio_client.dart';
+import '../../core/rbac/permissions.dart';
 import '../../core/location/location_integrity_service.dart';
 import '../../core/location/field_day_tracking_service.dart';
 import '../../core/location/location_trail_service.dart';
@@ -137,9 +138,9 @@ class _QuickLogSheetState extends ConsumerState<QuickLogSheet> {
 
       // The shared builder, so this sheet and the full logging screen can never
       // disagree about the shape again.
-      final samplesList = buildVisitSamplesPayload(
+      final samplesList = _canSamples ? buildVisitSamplesPayload(
         _samples.entries.map((e) => (productId: e.key, qty: e.value)),
-      );
+      ) : <Map<String, dynamic>>[];
       final selectedProducts = ref.read(productsProvider('')).valueOrNull ?? [];
       for (final entry in samplesList) {
         final product = selectedProducts.where((p) => p.id == entry['productId']).firstOrNull;
@@ -187,8 +188,12 @@ class _QuickLogSheetState extends ConsumerState<QuickLogSheet> {
     }
   }
 
+  bool get _canSamples =>
+      ref.read(permissionsProvider).valueOrNull?.can('samples', AccessLevel.write) == true;
+
   @override
   Widget build(BuildContext context) {
+    ref.watch(permissionsProvider);
     return DraggableScrollableSheet(
       initialChildSize: 0.85,
       minChildSize: 0.5,
@@ -275,12 +280,13 @@ class _QuickLogSheetState extends ConsumerState<QuickLogSheet> {
                       ],
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    const _SectionLabel('Samples'),
+                    // Samples is a Pro feature: no section when the plan leaves it out.
+                    if (_canSamples) const _SectionLabel('Samples'),
                     // Real products with real ids. Out-of-stock ones are shown
                     // but cannot be incremented, matching the sample step of
                     // the full logging screen — a rep should see that a product
                     // exists and is empty, rather than wonder where it went.
-                    Consumer(
+                    if (_canSamples) Consumer(
                       builder: (context, ref, _) {
                         final products = ref.watch(productsProvider('')).valueOrNull;
                         if (products == null) {

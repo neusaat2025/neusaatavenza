@@ -234,7 +234,7 @@ function EditVisitContent({ params }: { params: Promise<{ id: string }> }) {
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               rows={4}
-              placeholder="Purpose, sample plan, follow-up points…"
+              placeholder="Purpose, discussion points, follow-up…"
               className="pr-textarea"
             />
           </label>

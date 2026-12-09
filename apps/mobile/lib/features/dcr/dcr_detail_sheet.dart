@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/api/dcr_api.dart';
+import '../../core/rbac/permissions.dart';
 import '../../core/models/product_units.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/tokens.dart';
@@ -123,6 +124,7 @@ class _DcrDetailSheetState extends ConsumerState<DcrDetailSheet> {
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(dcrDetailProvider(widget.dcrId));
+    ref.watch(permissionsProvider); // Pro rows follow the plan
     final scheme = Theme.of(context).colorScheme;
 
     // Not wrapped in an UnsavedChangesGuard: this sheet already owns a PopScope,
@@ -308,6 +310,15 @@ class _DcrDetailSheetState extends ConsumerState<DcrDetailSheet> {
 
   // ── tabs ───────────────────────────────────────────────────────────────
 
+  // Samples, orders, RCPA and e-detailing are Pro features: their rows are
+  // left out when the company's plan does not include them.
+  bool _can(String module) =>
+      ref.read(permissionsProvider).valueOrNull?.can(module) == true;
+  bool get _canSamples => ref.read(permissionsProvider).valueOrNull?.can('samples') == true;
+  bool get _canRcpa => ref.read(permissionsProvider).valueOrNull?.can('rcpa') == true;
+  bool get _canDetailing => ref.read(permissionsProvider).valueOrNull?.can('detailing') == true;
+  bool get _canOrders => _can('orders') || _can('secondary_orders');
+
   Widget _overview(DcrDetailModel d, ColorScheme scheme) {
     final day = d.day;
     final sampleUnits = ProductUnits.summary((day?.samples ?? const <DcrSample>[])
@@ -421,13 +432,17 @@ class _DcrDetailSheetState extends ConsumerState<DcrDetailSheet> {
                 'No field-day check-in recorded', scheme),
           _row(Icons.event_note_outlined, 'Visit records',
               '${day.visits.length}', scheme),
+          if (_canSamples)
           _row(Icons.inventory_2_outlined, 'Samples handed over',
               sampleUnits.isEmpty ? '0 units' : sampleUnits, scheme),
+          if (_canOrders)
           _row(Icons.shopping_bag_outlined, 'Orders', '${day.orderCount}',
               scheme),
+          if (_canOrders)
           ...day.orders.map((order) => _row(Icons.receipt_long_outlined,
               '${order['reference'] ?? 'Order'} · ${order['orderType'] == 'primary' ? 'Primary' : 'Secondary'} order',
               dcrOrderDetail(order), scheme)),
+          if (_canRcpa)
           _row(Icons.analytics_outlined, 'RCPA entries', '${day.rcpaCount}',
               scheme),
           _row(Icons.currency_rupee_outlined, 'Expenses',
@@ -550,7 +565,7 @@ class _DcrDetailSheetState extends ConsumerState<DcrDetailSheet> {
           const SizedBox(height: AppSpacing.md),
         ],
 
-        if (day != null && (day.detailingSummary.planned > 0 || day.detailings.isNotEmpty)) ...[
+        if (_canDetailing && day != null && (day.detailingSummary.planned > 0 || day.detailings.isNotEmpty)) ...[
           _sectionLabel('E-detailing plan vs actual', scheme),
           const SizedBox(height: AppSpacing.xs),
           Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: [
@@ -595,7 +610,7 @@ class _DcrDetailSheetState extends ConsumerState<DcrDetailSheet> {
         // Nothing here moves stock. The units never left the territory shelf —
         // a plan is only a plan — so approving the report returns nothing. The
         // value is letting whoever approves it see the difference first.
-        if ((day?.sampleVariance.isNotEmpty ?? false)) ...[
+        if (_canSamples && (day?.sampleVariance.isNotEmpty ?? false)) ...[
           _sectionLabel('Sample variance', scheme),
           const SizedBox(height: 2),
           Text(
@@ -775,7 +790,7 @@ class _DcrDetailSheetState extends ConsumerState<DcrDetailSheet> {
               ),
             ),
 
-        if (day?.detailings.any((item) => item.source == 'standalone') == true) ...[
+        if (_canDetailing && day?.detailings.any((item) => item.source == 'standalone') == true) ...[
           const SizedBox(height: AppSpacing.md),
           _sectionLabel('Standalone e-detailing', scheme),
           const SizedBox(height: AppSpacing.xs),

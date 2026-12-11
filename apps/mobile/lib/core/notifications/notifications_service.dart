@@ -3,6 +3,7 @@ import '../../features/notices/company_updates_api.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' show Color;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -87,6 +88,11 @@ class NotificationsService {
   /// navigator exists, so the route is parked here and drained by
   /// [attachRouter].
   static String? _pendingRoute;
+  /// The Avenza mark in white, cut for the status bar (tool/build_app_icon.dart).
+  /// The launcher icon is an opaque square and shows as a white block there.
+  static const _statusIcon = '@drawable/ic_stat_avenza';
+  static const _brandColour = Color(0xFF008080);
+
   static String? _pendingNotificationId;
   static void Function(String route)? _openRoute;
 
@@ -97,7 +103,7 @@ class NotificationsService {
     // Local notifications
     await _local.initialize(
       const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings('@drawable/ic_stat_avenza'),
         iOS: DarwinInitializationSettings(),
       ),
       onDidReceiveNotificationResponse: (response) => _handleLocalTap(response.payload),
@@ -435,6 +441,8 @@ class NotificationsService {
           channelDescription: channel.description,
           importance: channel.importance,
           priority: Priority.high,
+          icon: _statusIcon,
+          color: _brandColour,
         ),
         iOS: const DarwinNotificationDetails(),
       ),
@@ -459,6 +467,8 @@ class NotificationsService {
           'Neusaat Avenza alerts',
           importance: Importance.high,
           priority: Priority.high,
+          icon: _statusIcon,
+          color: _brandColour,
         ),
         iOS: DarwinNotificationDetails(),
       ),
@@ -482,7 +492,7 @@ class NotificationsService {
         title,
         body,
         const NotificationDetails(
-          android: AndroidNotificationDetails('pharmarep_default', 'Neusaat Avenza alerts'),
+          android: AndroidNotificationDetails('pharmarep_default', 'Neusaat Avenza alerts', icon: _statusIcon, color: _brandColour),
           iOS: DarwinNotificationDetails(),
         ),
       );

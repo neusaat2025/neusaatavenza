@@ -175,21 +175,23 @@ void main() {
           reason: '$value is declared but never created in Dart');
     });
 
-    test('a monochrome status-bar icon is declared', () {
+    test('a white status-bar icon is declared', () {
       // Falling back to the launcher icon renders a plain white square: the
-      // status bar keeps only the alpha channel of whatever it is given.
+      // status bar keeps only the alpha channel of whatever it is given. The
+      // launcher's monochrome layer is half empty and showed as a speck, so
+      // the icon is cut for the status bar (see notification_icon_test.dart).
       expect(manifest,
           contains('com.google.firebase.messaging.default_notification_icon'));
-      expect(manifest, contains('@drawable/ic_launcher_monochrome'));
+      expect(manifest, contains('@drawable/ic_stat_avenza'));
     });
 
     test('that icon exists in every density Android will look in', () {
       for (final density in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
         expect(
-          File('android/app/src/main/res/drawable-$density/ic_launcher_monochrome.png')
+          File('android/app/src/main/res/drawable-$density/ic_stat_avenza.png')
               .existsSync(),
           isTrue,
-          reason: 'ic_launcher_monochrome is missing for $density',
+          reason: 'ic_stat_avenza is missing for $density',
         );
       }
     });

@@ -87,17 +87,20 @@
 
             Without default_notification_icon, Android falls back to the
             launcher icon. A full-colour icon in the status bar is flattened to
-            its alpha channel and renders as a plain white square. The
-            monochrome silhouette `build_app_icon.dart` already generates for
-            Android 13 themed icons is the correct shape for this, and exists in
-            every density.
+            its alpha channel and renders as a plain white square. `ic_stat_avenza`
+            (written by `build_app_icon.dart`) is the mark in white, sized for
+            the status bar; the launcher's monochrome layer is half empty and
+            showed as a speck.
         -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="pharmarep_default" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
-            android:resource="@drawable/ic_launcher_monochrome" />
+            android:resource="@drawable/ic_stat_avenza" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_brand" />
 
         <!-- Home-screen widget -->
         <receiver android:name=".HomeWidget"

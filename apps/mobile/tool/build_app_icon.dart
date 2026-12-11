@@ -30,6 +30,12 @@
 //   app_icon_mono.png  monochrome silhouette for Android 13+ themed icons.
 //   logo_mark.png      the mark on its own, for BrandMark / splash / login.
 //
+// It also writes the Android status-bar icon, `ic_stat_avenza.png`, into each
+// drawable density. A status-bar icon keeps only alpha, so it is the mark in
+// white on transparent, filling the 24dp box less the 2dp keyline. The
+// launcher icons can't stand in: the full one is an opaque square (a white
+// block in the status bar), the monochrome layer is half empty (a speck).
+//
 // Run after changing the logo:
 //   dart run tool/build_app_icon.dart && dart run flutter_launcher_icons
 import 'dart:io';
@@ -53,6 +59,11 @@ const _logoScale = 0.50;
 const _sourcePath = '../../public/avenza_logo.png';
 
 const _outDir = 'assets/branding';
+
+const _resDir = 'android/app/src/main/res';
+
+/// Status-bar icon edge per density: 24dp.
+const _statusDensities = {'mdpi': 24, 'hdpi': 36, 'xhdpi': 48, 'xxhdpi': 72, 'xxxhdpi': 96};
 
 /// Alpha at or below which a pixel is treated as background rather than ink.
 const _alphaFloor = 12;
@@ -95,8 +106,12 @@ void main() {
   _write('$_outDir/app_icon_mono.png', _silhouette(scaled));
   _write('$_outDir/app_icon.png', _onWhite(scaled));
 
+  for (final entry in _statusDensities.entries) {
+    _write('$_resDir/drawable-${entry.key}/ic_stat_avenza.png', _statusIcon(mark, entry.value));
+  }
+
   final radius = _inkRadiusFraction(scaled);
-  stdout.writeln('Wrote 4 branding assets from ${source.path}');
+  stdout.writeln('Wrote 4 branding assets and the status-bar icon from ${source.path}');
   stdout.writeln('  mark ink radius: ${(radius * 100).toStringAsFixed(1)}% of canvas '
       '(adaptive safe zone is 33.3%)');
   if (radius > 0.333) {
@@ -182,6 +197,18 @@ img.Image _silhouette(img.Image source) {
     for (var x = 0; x < source.width; x++) {
       out.setPixelRgba(x, y, 0, 0, 0, source.getPixel(x, y).a);
     }
+  }
+  return out;
+}
+
+/// The mark in white on transparent, its longest edge 20 of the 24dp box.
+/// Drawn large and averaged down, so thin strokes stay smooth at 24px.
+img.Image _statusIcon(img.Image mark, int edge) {
+  final large = _fit(mark, edge * 8, 20 / 24);
+  final small = img.copyResize(large, width: edge, height: edge, interpolation: img.Interpolation.average);
+  final out = img.Image(width: edge, height: edge, numChannels: 4);
+  for (final p in small) {
+    out.setPixelRgba(p.x, p.y, 255, 255, 255, p.a);
   }
   return out;
 }

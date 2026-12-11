@@ -211,7 +211,8 @@ class NativeFieldTrackingService : Service(), LocationListener {
     }
 
     private fun notification() = NotificationCompat.Builder(this, CHANNEL)
-        .setSmallIcon(R.drawable.ic_launcher_monochrome)
+        .setSmallIcon(R.drawable.ic_stat_avenza)
+        .setColor(getColor(R.color.notification_brand))
         .setContentTitle("Avenza field day active")
         .setContentText("GPS is recording locally and will sync automatically.")
         .setOngoing(true)

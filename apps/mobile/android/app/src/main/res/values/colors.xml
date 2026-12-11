@@ -6,4 +6,6 @@
     <!-- Native launch window background. Matches the Dart splash's light
          surface so the hand-off from the OS window to Flutter is invisible. -->
     <color name="launch_background">#FFFFFF</color>
+    <!-- Tints the status-bar icon and app name on notifications: brand teal. -->
+    <color name="notification_brand">#008080</color>
 </resources>

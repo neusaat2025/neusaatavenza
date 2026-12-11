@@ -3,11 +3,12 @@ import { prisma } from "../../../db.js";
 import { addJob } from "../../../lib/queue-add.js";
 import { notificationsQueue } from "../../../queues.js";
 import { appendNotification } from "../../../routes/notifications.js";
-import { EmailService } from "../../email.service.js";
+import { escapeHtml, sendCompanyEmail } from "./company-email.js";
 import { isModuleEnabled } from "../../entitlements/entitlements.service.js";
 import { monthName } from "./pay-lock.js";
 import { rupees } from "./payslip-document.js";
 import { loadPaySettings } from "./payroll-settings.service.js";
+import { payslipPdfForEmail } from "./payslips.service.js";
 
 /**
  * Who is told about payroll, in the app and by email, as in HRMS: the approver
@@ -81,16 +82,15 @@ export function tellPayrollMoved(actorId: string, tenantId: string, status: HrPa
 
 /* ------------------------------------------------------------------ email */
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 async function contentOf(job: PayrollEmailJob): Promise<{ subject: string; message: string; rows: Array<[string, string]> } | null> {
   const when = monthName(job);
   if (job.kind === "to_approve") {
     if (!(await approvers(job.tenantId)).includes(job.userId)) return null; // somebody else approves now
-    return { subject: `Payroll to approve: ${when}`, message: `Payroll for ${when} has been reviewed and is waiting for your approval.`, rows: [] };
+    return { subject: `Payroll to approve for ${when}`, message: `Payroll for ${when} has been reviewed and is waiting for your approval.`, rows: [] };
   }
   if (job.kind === "approved") {
-    return { subject: `Payroll approved: ${when}`, message: `Payroll for ${when} has been approved. Mark it as paid once the bank transfers are done.`, rows: [] };
+    return { subject: `Payroll approved for ${when}`, message: `Payroll for ${when} has been approved. Mark it as paid once the bank transfers are done.`, rows: [] };
   }
   const p = job.payslipId
     ? await prisma.hrPayroll.findFirst({ where: { id: job.payslipId, tenantId: job.tenantId, userId: job.userId, status: "paid" } })
@@ -98,7 +98,7 @@ async function contentOf(job: PayrollEmailJob): Promise<{ subject: string; messa
   if (!p) return null;
   const money = (v: unknown) => `₹${rupees(Number(v))}`;
   return {
-    subject: `Payslip: ${when}`, message: `Your payslip for ${when} is ready.`,
+    subject: `Payslip for ${when}`, message: `Your payslip for ${when} is ready.`,
     rows: [
       ["Gross Salary", money(p.grossSalary)], ...(Number(p.otAmount) > 0 ? ([["Overtime Pay", money(p.otAmount)]] as Array<[string, string]>) : []),
       ["Deductions", money(p.totalDeductions)], ["Net Salary", money(p.netSalary)],
@@ -114,14 +114,23 @@ export async function sendPayrollEmail(job: PayrollEmailJob): Promise<"sent" | "
     contentOf(job),
   ]);
   if (!to || !content) return "skipped";
-  const footer = job.kind === "payslip" ? "Sign in to Neusaat Avenza to see the full payslip and download the PDF." : "Sign in to Neusaat Avenza to open payroll.";
-  await EmailService.send({
-    to: to.email, subject: content.subject,
+  // The company chose to send the PDF, locked. Without a date of birth there is no password, so none goes.
+  const pdf = job.kind === "payslip" && job.payslipId && (await loadPaySettings(prisma, job.tenantId)).emailPayslipPdf
+    ? await payslipPdfForEmail(job.tenantId, job.payslipId, job.userId)
+    : null;
+  const footer = job.kind !== "payslip"
+    ? "Sign in to Neusaat Avenza to open payroll."
+    : pdf
+      ? "Your payslip is attached as a PDF. It is locked: open it with your employee ID followed by your date of birth (DDMMYYYY). You can also sign in to Neusaat Avenza to see it."
+      : "Sign in to Neusaat Avenza to see the full payslip and download the PDF.";
+  await sendCompanyEmail({
+    tenantId: job.tenantId, to: to.email, subject: content.subject,
     text: `Hello ${to.name},\n\n${content.message}\n\n${content.rows.map(([k, v]) => `${k}: ${v}\n`).join("")}\n${footer}`,
     html:
       `<p>Hello ${escapeHtml(to.name)},</p><p>${content.message}</p>` +
       (content.rows.length ? `<table cellpadding="6">${content.rows.map(([k, v]) => `<tr><td>${k}</td><td align="right"><b>${v}</b></td></tr>`).join("")}</table>` : "") +
       `<p>${footer}</p>`,
+    ...(pdf ? { attachments: [{ filename: pdf.filename, content: pdf.buffer, contentType: "application/pdf" }] } : {}),
   });
   return "sent";
 }

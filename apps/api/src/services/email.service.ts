@@ -1,4 +1,4 @@
-import nodemailer, { type Transporter } from "nodemailer";
+import nodemailer, { type SendMailOptions, type Transporter } from "nodemailer";
 import { sendFiltered } from "../lib/mail-transport.js";
 
 let _transport: Transporter | null = null;
@@ -19,6 +19,17 @@ function getTransport(): Transporter {
 
 const FROM = process.env.SMTP_FROM ?? "Neusaat Avenza <noreply@localhost>";
 
+/**
+ * Sent for a company: shown as "XYZ Pharma via Neusaat Avenza", from the same
+ * address as every other email, so delivery checks (SPF, DKIM) are unchanged.
+ * Nodemailer encodes the name; line breaks and angle brackets are removed first.
+ */
+export function companySender(companyName: string): { name: string; address: string } {
+  const address = /<([^>]+)>/.exec(FROM)?.[1]?.trim() ?? FROM.trim();
+  const name = companyName.replace(/[\r\n<>"]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  return { name: name ? `${name} via Neusaat Avenza` : "Neusaat Avenza", address };
+}
+
 export const EmailService = {
   /**
    * A plain message, for notifications that have no dedicated template yet.
@@ -27,13 +38,20 @@ export const EmailService = {
    * they own their wording. This is for cases like an appeal landing, where the
    * body is assembled from live data and a template would only be a wrapper.
    */
-  async send(opts: { to: string; subject: string; text: string; html?: string }): Promise<void> {
+  async send(opts: {
+    to: string; subject: string; text: string; html?: string;
+    /** Sent for this company: see `companySender`. */
+    fromName?: string;
+    /** Files, and images shown in the HTML by `cid:`. */
+    attachments?: NonNullable<SendMailOptions["attachments"]>;
+  }): Promise<void> {
     await sendFiltered(getTransport(), {
-      from: FROM,
+      from: opts.fromName ? companySender(opts.fromName) : FROM,
       to: opts.to,
       subject: opts.subject,
       text: opts.text,
       ...(opts.html ? { html: opts.html } : {}),
+      ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
     });
   },
 

@@ -171,6 +171,7 @@ describe.skipIf(!url)("Payroll (real database)", async () => {
       cycle: { enabled: false, cutoffDay: 25, paymentDayRule: "last_working_day", paymentFixedDay: 1, paymentOffsetDays: 5 },
       pf: { enabled: true, employeeRate: 12, employerRate: 12, ceilingBasic: 15000 }, esi: { enabled: true, employeeRate: 0.75, employerRate: 3.25, grossThreshold: 21000 },
       approver: null, canApprove: false,
+      emailPayslipPdf: false, withoutBirthDate: [], // the PDF is emailed only if the company turns it on
     });
     const put = (who: string, body: object) => call(who, "PUT", "/hr-payroll/settings", body);
     expect(await code(put("clerk", { approverId: ids.clerk }))).toBe("403 Forbidden"); // cannot make themselves the approver
@@ -210,12 +211,13 @@ describe.skipIf(!url)("Payroll (real database)", async () => {
     // Unpaid: the 3rd (LWP), the 4th (nothing marked) and the 8th (not approved).
     expect(p).toMatchObject({
       status: "generated", totalWorkingDays: 30, daysWorked: 27, lossOfPayDays: 3, periodStart: "2026-06-01", periodEnd: "2026-06-30", paymentDate: "2026-06-30",
-      basicSalary: 18000, hra: 9000, grossSalary: 27000, ctcGross: 30000, pf: 1800, esi: 0, professionalTax: 180, tds: 0, employerPf: 1800,
-      otAmount: 1875, otherDeductions: { "LOAN name": 2000 }, totalDeductions: 3980, netSalary: 24895, generated: { name: "clerk Person" }, reviewed: null, approved: null,
+      // PT in full in any month with pay (approved change 2026-12-06), not reduced for the 3 unpaid days.
+      basicSalary: 18000, hra: 9000, grossSalary: 27000, ctcGross: 30000, pf: 1800, esi: 0, professionalTax: 200, tds: 0, employerPf: 1800,
+      otAmount: 1875, otherDeductions: { "LOAN name": 2000 }, totalDeductions: 4000, netSalary: 24875, generated: { name: "clerk Person" }, reviewed: null, approved: null,
     });
     expect(p.notes).toMatch(/Approved leave: \+1.5 days \| Leave without pay: 1 days \| OT: 10h/);
     // Again gives the same payslip, not a second one.
-    expect(await generate("emp")).toMatchObject({ id: p.id, netSalary: 24895 });
+    expect(await generate("emp")).toMatchObject({ id: p.id, netSalary: 24875 });
     expect(await prisma.hrPayroll.count({ where: { userId: ids.emp } })).toBe(1);
   });
 

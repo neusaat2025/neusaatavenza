@@ -23,15 +23,15 @@ const cycle = z.object({
 const pf = z.object({ enabled: z.boolean(), employeeRate: rate, employerRate: rate, ceilingBasic: limit }).strict();
 const esi = z.object({ enabled: z.boolean(), employeeRate: rate, employerRate: rate, grossThreshold: limit }).strict();
 export const SavePayrollSettings = z
-  .object({ cycle, pf, esi, approverId: z.string().min(1).max(64).nullable() })
+  .object({ cycle, pf, esi, approverId: z.string().min(1).max(64).nullable(), emailPayslipPdf: z.boolean() })
   .partial().strict();
 
 type Db = Pick<typeof prisma, "hrPayrollSettings">;
-export interface PaySettings { cycle: PayrollCycle; statutory: StatutoryRules; approverId: string | null }
+export interface PaySettings { cycle: PayrollCycle; statutory: StatutoryRules; approverId: string | null; emailPayslipPdf: boolean }
 
 const read = (s: HrPayrollSettings | null): PaySettings => !s ? {
   cycle: { enabled: false, cutoffDay: 25, paymentDayRule: "last_working_day", paymentFixedDay: 1, paymentOffsetDays: 5 },
-  statutory: structuredClone(DEFAULT_STATUTORY_RULES), approverId: null,
+  statutory: structuredClone(DEFAULT_STATUTORY_RULES), approverId: null, emailPayslipPdf: false,
 } : {
   cycle: {
     enabled: s.customCycle, cutoffDay: s.cutoffDay, paymentDayRule: s.paymentDayRule, paymentFixedDay: s.paymentFixedDay, paymentOffsetDays: s.paymentOffsetDays,
@@ -41,6 +41,7 @@ const read = (s: HrPayrollSettings | null): PaySettings => !s ? {
     esi: { enabled: s.esiEnabled, employeeRate: Number(s.esiEmployeeRate), employerRate: Number(s.esiEmployerRate), grossThreshold: Number(s.esiGrossThreshold) },
   },
   approverId: s.approverId,
+  emailPayslipPdf: s.emailPayslipPdf,
 };
 
 export const loadPaySettings = async (db: Db, tenantId: string) => read(await db.hrPayrollSettings.findUnique({ where: { tenantId } }));
@@ -55,9 +56,18 @@ export async function getPayrollSettings(actor: AuthContext) {
   const approver = settings.approverId
     ? await prisma.user.findFirst({ where: { id: settings.approverId, tenantId }, select: { id: true, name: true, accountStatus: true } })
     : null;
+  // With the PDF emailed, people without a date of birth get no attachment, so HR is shown who they are.
+  const withoutBirthDate = settings.emailPayslipPdf
+    ? await prisma.employeeProfile.findMany({
+      where: { tenantId, dateOfBirth: null, status: "active", user: { accountStatus: "ACTIVE" } },
+      select: { userId: true, employeeCode: true, user: { select: { name: true } } }, orderBy: { employeeCode: "asc" }, take: 100,
+    })
+    : [];
   return {
     cycle: settings.cycle, ...settings.statutory, canApprove: canApprovePayroll(actor, settings),
     approver: approver && { id: approver.id, name: approver.name, active: approver.accountStatus === "ACTIVE" },
+    emailPayslipPdf: settings.emailPayslipPdf,
+    withoutBirthDate: withoutBirthDate.map((p) => ({ id: p.userId, name: p.user.name, employeeCode: p.employeeCode })),
   };
 }
 
@@ -81,6 +91,7 @@ export async function savePayrollSettings(actor: AuthContext, input: z.output<ty
       ...(input.pf && { pfEnabled: input.pf.enabled, pfEmployeeRate: input.pf.employeeRate, pfEmployerRate: input.pf.employerRate, pfCeilingBasic: input.pf.ceilingBasic }),
       ...(input.esi && { esiEnabled: input.esi.enabled, esiEmployeeRate: input.esi.employeeRate, esiEmployerRate: input.esi.employerRate, esiGrossThreshold: input.esi.grossThreshold }),
       ...(input.approverId !== undefined && { approverId: input.approverId }),
+      ...(input.emailPayslipPdf !== undefined && { emailPayslipPdf: input.emailPayslipPdf }),
       updatedById: sub,
     };
     await tx.hrPayrollSettings.upsert({ where: { tenantId }, create: { tenantId, ...data }, update: data });

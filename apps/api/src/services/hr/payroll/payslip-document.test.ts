@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { payrollCase } from "./golden/cases.js";
 import { calculatePayroll, round2 } from "./payroll-calculation.js";
-import { amountInWords, payslipPdf, payslipView, printDate, type PayslipSource } from "./payslip-document.js";
+import { amountInWords, payslipPassword, payslipPdf, payslipView, printDate, type PayslipSource } from "./payslip-document.js";
 
 const source = (over: Partial<PayslipSource> = {}): PayslipSource => ({
   month: 6, year: 2026, status: "paid", basicSalary: 18000, hra: 9000, allowances: { "special allowance": 500.5 }, otAmount: 1875, grossSalary: 27500.5, ctcGross: 30000,
@@ -82,5 +82,21 @@ describe("the payslip PDF", () => {
 
   it("leaves out a logo it cannot read", async () => {
     expect(pages(await payslipPdf(payslipView(source()), employee, { ...company, logo: Buffer.from("not an image") }, "2026-07-01"))).toBe(1);
+  });
+
+  // A payslip emailed to the employee can be locked (2026-12-11): a forwarded or
+  // misdelivered email then shows nothing without the password.
+  it("locks the PDF with AES-256 only when a password is given", async () => {
+    const plain = (await payslipPdf(payslipView(source()), employee, company, "2026-07-01")).toString("latin1");
+    expect(plain).not.toContain("/Encrypt");
+    const locked = (await payslipPdf(payslipView(source()), employee, company, "2026-07-01", "E115031990")).toString("latin1");
+    expect(locked.startsWith("%PDF-")).toBe(true);
+    expect(locked).toContain("/Encrypt");
+    expect(locked).toMatch(/\/V 5\b/); // AES-256
+  });
+
+  it("makes the password from the employee ID and date of birth, the same wherever the server is", () => {
+    expect(payslipPassword("AV0012", new Date("1990-03-15T00:00:00Z"))).toBe("AV001215031990");
+    expect(payslipPassword("av-7", new Date("2001-12-01T00:00:00Z"))).toBe("AV-701122001");
   });
 });

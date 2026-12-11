@@ -18,7 +18,7 @@ export function PayrollSettingsTab() {
   return q.data ? <SettingsForm key={JSON.stringify(q.data)} saved={q.data} /> : <Loading />;
 }
 
-type Form = Pick<PayrollSettings, "cycle" | "pf" | "esi"> & { approverId: string };
+type Form = Pick<PayrollSettings, "cycle" | "pf" | "esi" | "emailPayslipPdf"> & { approverId: string };
 
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 
@@ -29,7 +29,7 @@ function SettingsForm({ saved }: { saved: PayrollSettings }) {
   const full = usePermStore((s) => s.can("hr_payroll", "full"));
   // Admins only, as the API: these choose who approves pay.
   const canSave = full && (me?.role === "admin" || me?.role === "super_admin");
-  const start: Form = { cycle: saved.cycle, pf: saved.pf, esi: saved.esi, approverId: saved.approver?.id ?? "" };
+  const start: Form = { cycle: saved.cycle, pf: saved.pf, esi: saved.esi, approverId: saved.approver?.id ?? "", emailPayslipPdf: saved.emailPayslipPdf ?? false };
   const [form, setForm] = useState<Form>(start);
   const [search, setSearch] = useState("");
   const people = useQuery({
@@ -39,7 +39,7 @@ function SettingsForm({ saved }: { saved: PayrollSettings }) {
   const dirty = JSON.stringify(form) !== JSON.stringify(start);
   const cycleChanged = JSON.stringify(form.cycle) !== JSON.stringify(saved.cycle);
   const save = useMutation({
-    mutationFn: () => payroll.saveSettings({ cycle: form.cycle, pf: form.pf, esi: form.esi, approverId: form.approverId || null }),
+    mutationFn: () => payroll.saveSettings({ cycle: form.cycle, pf: form.pf, esi: form.esi, approverId: form.approverId || null, emailPayslipPdf: form.emailPayslipPdf }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["payroll"] }); toast({ title: "Payroll settings saved", tone: "success" }); },
   });
   const num = (v: string) => (v === "" ? 0 : Number(v));
@@ -137,6 +137,31 @@ function SettingsForm({ saved }: { saved: PayrollSettings }) {
             </Field>
           </div>
           {saved.approver && !saved.approver.active && <div className="pr-alert pr-alert-warning text-sm">{saved.approver.name} can no longer sign in. Choose somebody else.</div>}
+        </section>
+
+        <section className="pr-panel space-y-4 p-5" aria-label="Payslip email">
+          <h2 className="text-base font-semibold">Payslip email</h2>
+          <p className="text-sm" style={muted}>
+            When a payslip is marked paid, the employee is emailed their gross pay, deductions and net pay, with your company name and logo.
+          </p>
+          <label className="flex items-start gap-3 text-sm">
+            <input type="checkbox" className="mt-1" checked={form.emailPayslipPdf} onChange={(e) => setForm((f) => ({ ...f, emailPayslipPdf: e.target.checked }))} />
+            <span>
+              <span className="font-medium">Attach the payslip PDF to that email</span>
+              <span className="block text-xs" style={muted}>
+                The PDF is locked. It opens with the employee ID followed by the date of birth as DDMMYYYY, for example AV0012 born 15 March 1990: AV001215031990.
+                The email tells the employee the rule, never the password.
+              </span>
+            </span>
+          </label>
+          {saved.emailPayslipPdf && saved.withoutBirthDate.length > 0 && (
+            <div className="pr-alert pr-alert-warning text-sm">
+              <div>
+                {saved.withoutBirthDate.length === 100 ? "At least 100" : saved.withoutBirthDate.length} {saved.withoutBirthDate.length === 1 ? "person has" : "people have"} no date of birth, so their email has no PDF until it is added in their employee record:{" "}
+                {saved.withoutBirthDate.slice(0, 10).map((p) => `${p.name} (${p.employeeCode})`).join(", ")}{saved.withoutBirthDate.length > 10 ? " and others." : "."}
+              </div>
+            </div>
+          )}
         </section>
       </fieldset>
       <FormError message={save.isError ? errorText(save.error) : null} />

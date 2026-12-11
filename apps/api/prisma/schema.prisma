@@ -5734,6 +5734,8 @@ model HrPayrollSettings {
   wageBelowHalfIsHalf Boolean         @default(false)
   /// HRMS "tax_approval": verifies tax declarations. Without one, anybody who can review tax does.
   taxApproverId      String?
+  /// Attach the payslip PDF to the employee's "paid" email, locked with employee ID + date of birth. Off unless the company turns it on.
+  emailPayslipPdf    Boolean          @default(false)
   updatedById        String?
   updatedAt          DateTime         @updatedAt
 

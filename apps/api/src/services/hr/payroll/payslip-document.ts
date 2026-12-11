@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import PDFDocument from "pdfkit";
 import { round2 } from "./payroll-calculation.js";
 
@@ -81,10 +82,27 @@ export const printDate = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleD
 
 const BLACK = "#111827", GRAY = "#6b7280", LIGHT = "#9ca3af", RULE = "#d1d5db";
 
-/** `printedOn` is today in the company's time zone. */
-export function payslipPdf(view: PayslipView, employee: PayslipEmployee, company: PayslipCompany, printedOn: string): Promise<Buffer> {
+/**
+ * The password of an emailed payslip: the employee ID, then the date of birth
+ * as DDMMYYYY (AV0012 born 15 March 1990: AV001215031990). The date is a
+ * calendar date, so it is read in UTC and never shifts with the server's zone.
+ */
+export function payslipPassword(employeeCode: string, dateOfBirth: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${employeeCode.trim().toUpperCase()}${two(dateOfBirth.getUTCDate())}${two(dateOfBirth.getUTCMonth() + 1)}${dateOfBirth.getUTCFullYear()}`;
+}
+
+/**
+ * `printedOn` is today in the company's time zone. With `password` the file is
+ * locked (AES-256): it opens only with that password, and can then be printed.
+ * Downloads from the screens are not locked; the person has already signed in.
+ */
+export function payslipPdf(view: PayslipView, employee: PayslipEmployee, company: PayslipCompany, printedOn: string, password?: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: "A4", margin: 50, info: { Title: `Payslip ${view.monthName} ${view.year}` } });
+    const lock = password
+      ? { userPassword: password, ownerPassword: randomBytes(24).toString("hex"), pdfVersion: "1.7ext3" as const, permissions: { printing: "highResolution" as const } }
+      : {};
+    const doc = new PDFDocument({ size: "A4", margin: 50, info: { Title: `Payslip ${view.monthName} ${view.year}` }, ...lock });
     const chunks: Buffer[] = [];
     doc.on("data", (c: Buffer) => chunks.push(c));
     doc.on("end", () => resolve(Buffer.concat(chunks)));

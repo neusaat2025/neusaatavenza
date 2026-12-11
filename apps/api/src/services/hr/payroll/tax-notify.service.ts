@@ -2,7 +2,7 @@ import { prisma } from "../../../db.js";
 import { addJob } from "../../../lib/queue-add.js";
 import { notificationsQueue } from "../../../queues.js";
 import { appendNotification } from "../../../routes/notifications.js";
-import { EmailService } from "../../email.service.js";
+import { escapeHtml, sendCompanyEmail } from "./company-email.js";
 import { isModuleEnabled } from "../../entitlements/entitlements.service.js";
 
 /**
@@ -43,7 +43,6 @@ export function tellTax(tenantId: string, e: { kind: "to_verify" | "decided"; de
   })().catch(() => {});
 }
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** Runs in the notifications worker. */
 export async function sendTaxEmail(job: TaxEmailJob): Promise<"sent" | "skipped"> {
@@ -67,7 +66,7 @@ export async function sendTaxEmail(job: TaxEmailJob): Promise<"sent" | "skipped"
   const message = job.kind === "to_verify"
     ? "A tax declaration has been submitted for your review."
     : d.status === "verified" ? "Your declaration has been verified successfully." : "Please review the remarks and update your declaration if needed.";
-  await EmailService.send({
+  await sendCompanyEmail({ tenantId: job.tenantId,
     to: to.email, subject,
     text: `Hello ${to.name},\n\n${message}\n\n${rows.map(([k, v]) => `${k}: ${v}\n`).join("")}\nSign in to Neusaat Avenza to open tax declarations.`,
     html: `<p>Hello ${escapeHtml(to.name)},</p><p>${escapeHtml(message)}</p><table cellpadding="6">${rows.map(([k, v]) => `<tr><td>${k}</td><td><b>${escapeHtml(v)}</b></td></tr>`).join("")}</table><p>Sign in to Neusaat Avenza to open tax declarations.</p>`,

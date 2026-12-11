@@ -2,7 +2,7 @@ import { prisma } from "../../../db.js";
 import { addJob } from "../../../lib/queue-add.js";
 import { notificationsQueue } from "../../../queues.js";
 import { appendNotification } from "../../../routes/notifications.js";
-import { EmailService } from "../../email.service.js";
+import { escapeHtml, sendCompanyEmail } from "./company-email.js";
 import { isModuleEnabled } from "../../entitlements/entitlements.service.js";
 import { monthName } from "./pay-lock.js";
 import { rupees } from "./payslip-document.js";
@@ -49,7 +49,6 @@ export function tellWagesMoved(
   })().catch(() => {});
 }
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** Runs in the notifications worker. */
 export async function sendWageEmail(job: WageEmailJob): Promise<"sent" | "skipped"> {
@@ -71,8 +70,8 @@ export async function sendWageEmail(job: WageEmailJob): Promise<"sent" | "skippe
   }[job.kind];
   const rows: Array<[string, string]> = [["Period", when], ["Entries", String(sums._count)], ["Total amount", `₹${rupees(Number(sums._sum.grossAmount ?? 0))}`]];
   const footer = "Sign in to Neusaat Avenza to open the wage register.";
-  await EmailService.send({
-    to: to.email, subject: `${TITLE[job.kind]}: ${when}`,
+  await sendCompanyEmail({ tenantId: job.tenantId,
+    to: to.email, subject: `${TITLE[job.kind]} for ${when}`,
     text: `Hello ${to.name},\n\n${message}\n\n${rows.map(([k, v]) => `${k}: ${v}\n`).join("")}\n${footer}`,
     html: `<p>Hello ${escapeHtml(to.name)},</p><p>${escapeHtml(message)}</p><table cellpadding="6">${rows.map(([k, v]) => `<tr><td>${k}</td><td align="right"><b>${escapeHtml(v)}</b></td></tr>`).join("")}</table><p>${footer}</p>`,
   });

@@ -34,6 +34,8 @@ describe.skipIf(!url)("Payslips and the bank sheet (real database)", async () =>
   const { encryptPii } = await import("../lib/pii.js");
   const { EmailService } = await import("../services/email.service.js");
   const { sendPayrollEmail, tellPayrollMoved } = await import("../services/hr/payroll/payroll-notify.service.js");
+  const { companyInfo } = await import("../services/hr/payroll/payslips.service.js");
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
   const app = Fastify();
   await app.register(cookie);
@@ -288,7 +290,12 @@ describe.skipIf(!url)("Payslips and the bank sheet (real database)", async () =>
     const payslip = { tenantId: s.t, kind: "payslip" as const, userId: ids.emp!, ...JUNE, payslipId: slip.emp! };
     expect(await sendPayrollEmail(payslip)).toBe("sent");
     const mail = send.mock.calls[0]![0];
-    expect(mail).toMatchObject({ to: `emp-${stamp}@payslips.test`, subject: "Payslip: June 2026" });
+    expect(mail).toMatchObject({ to: `emp-${stamp}@payslips.test`, subject: "t Pharma Limited: Payslip for June 2026", fromName: "t Pharma Limited" });
+    expect(mail.text.startsWith("t Pharma Limited\n")).toBe(true);
+    expect(mail.html).toContain("t Pharma Limited");
+    // The saved logo is not a real image, so none is shown, and no PDF unless the company asks.
+    expect(mail.html).not.toContain("cid:");
+    expect(mail.attachments ?? []).toEqual([]);
     expect(mail.text).toContain("Gross Salary: ₹27,000.00\nOvertime Pay: ₹1,875.00\nDeductions: ₹3,980.00\nNet Salary: ₹24,895.00");
     expect(mail.html).toContain("&lt;b&gt;Asha&lt;/b&gt;");
     expect(mail.html).not.toContain("<b>Asha");
@@ -308,5 +315,76 @@ describe.skipIf(!url)("Payslips and the bank sheet (real database)", async () =>
     expect(await sendPayrollEmail(payslip)).toBe("skipped");
     expect(await sendPayrollEmail({ tenantId: s.basic, kind: "approved", userId: ids.badmin!, ...JUNE })).toBe("skipped");
     expect(send).not.toHaveBeenCalled();
+  });
+
+  // Payroll documents and emails carry each company's own identity (2026-12-11).
+  it("names the company as its order documents do, and falls back to its display name", async () => {
+    const settings = (await prisma.tenant.findUniqueOrThrow({ where: { id: s.t } })).settings as Record<string, any>;
+    await prisma.tenant.update({ where: { id: s.t }, data: { settings: { ...settings, orderDocument: { ...settings.orderDocument, companyName: "T Pharma Private Limited" } } } });
+    expect((await companyInfo(s.t)).name).toBe("T Pharma Private Limited");
+    expect((await companyInfo(s.other)).name).toBe("other Pharma Limited"); // never another company's
+    await prisma.tenant.update({ where: { id: s.t }, data: { settings: { ...settings, orderDocument: { ...settings.orderDocument, companyName: "  " } } } });
+    expect((await companyInfo(s.t)).name).toBe("t Pharma Limited");
+    await prisma.tenant.update({ where: { id: s.t }, data: { settings } });
+  });
+
+  it("shows the company's logo at the top of payroll emails", async () => {
+    const send = vi.spyOn(EmailService, "send").mockResolvedValue();
+    const settings = (await prisma.tenant.findUniqueOrThrow({ where: { id: s.t } })).settings as Record<string, any>;
+    await prisma.tenant.update({ where: { id: s.t }, data: { settings: { ...settings, orderDocument: { ...settings.orderDocument, logoDataUrl: `data:image/png;base64,${PNG}` } } } });
+    expect(await sendPayrollEmail({ tenantId: s.t, kind: "to_approve", userId: ids.approver!, ...JUNE })).toBe("sent");
+    const mail = send.mock.calls[0]![0];
+    expect(mail.subject).toBe("t Pharma Limited: Payroll to approve for June 2026");
+    expect(mail.html).toContain('src="cid:company-logo@avenza"');
+    expect(mail.attachments).toEqual([expect.objectContaining({ cid: "company-logo@avenza", contentType: "image/png" })]);
+    await prisma.tenant.update({ where: { id: s.t }, data: { settings } });
+  });
+
+  it("attaches the payslip PDF, locked, only for a company that turned it on", async () => {
+    const send = vi.spyOn(EmailService, "send").mockResolvedValue();
+    await prisma.user.update({ where: { id: ids.emp }, data: { accountStatus: "ACTIVE" } });
+    const payslip = { tenantId: s.t, kind: "payslip" as const, userId: ids.emp!, ...JUNE, payslipId: slip.emp! };
+    const other = { tenantId: s.other, kind: "payslip" as const, userId: ids.outsider!, ...JUNE, payslipId: slip.outsider! };
+
+    // Only an admin turns it on, and only for their own company.
+    expect(await code(call("desk", "PUT", "/hr-payroll/settings", { emailPayslipPdf: true }))).toMatch(/^403/);
+    expect((await ok(call("admin", "GET", "/hr-payroll/settings"))).emailPayslipPdf).toBe(false);
+    await ok(call("admin", "PUT", "/hr-payroll/settings", { emailPayslipPdf: true }));
+    const saved = await ok(call("admin", "GET", "/hr-payroll/settings"));
+    expect(saved.emailPayslipPdf).toBe(true);
+    expect(saved.withoutBirthDate.map((p: { employeeCode: string }) => p.employeeCode)).toContain("EMP");
+    expect((await ok(call("outsider", "GET", "/hr-payroll/settings"))).emailPayslipPdf).toBe(false);
+
+    // No date of birth: no attachment, and the email says to sign in.
+    expect(await sendPayrollEmail(payslip)).toBe("sent");
+    expect(send.mock.calls[0]![0].attachments ?? []).toEqual([]);
+    expect(send.mock.calls[0]![0].text).toContain("Sign in to Neusaat Avenza to see the full payslip");
+
+    await prisma.employeeProfile.update({ where: { userId: ids.emp }, data: { dateOfBirth: new Date("1990-03-15") } });
+    send.mockClear();
+    expect(await sendPayrollEmail(payslip)).toBe("sent");
+    const mail = send.mock.calls[0]![0];
+    const pdf = (mail.attachments ?? []).find((a) => a.filename === "Payslip_EMP_June_2026.pdf");
+    expect(pdf).toBeDefined();
+    const bytes = (pdf!.content as Buffer).toString("latin1");
+    expect(bytes.startsWith("%PDF-")).toBe(true);
+    expect(bytes).toContain("/Encrypt");
+    expect(mail.text).toContain("employee ID followed by your date of birth (DDMMYYYY)");
+    expect(mail.text).not.toContain("EMP15031990"); // the rule, never the password
+    expect((await ok(call("admin", "GET", "/hr-payroll/settings"))).withoutBirthDate.map((p: { employeeCode: string }) => p.employeeCode)).not.toContain("EMP");
+
+    // Another company that did not turn it on gets none.
+    await prisma.employeeProfile.update({ where: { userId: ids.outsider }, data: { dateOfBirth: new Date("1985-01-01") } });
+    send.mockClear();
+    expect(await sendPayrollEmail(other)).toBe("sent");
+    expect(send.mock.calls[0]![0].attachments ?? []).toEqual([]);
+    expect(send.mock.calls[0]![0].subject).toBe("other Pharma Limited: Payslip for June 2026");
+
+    // Taken back from paid: nothing is sent, PDF or not.
+    send.mockClear();
+    await prisma.hrPayroll.update({ where: { id: slip.emp }, data: { status: "processed" } });
+    expect(await sendPayrollEmail(payslip)).toBe("skipped");
+    expect(send).not.toHaveBeenCalled();
+    await prisma.hrPayroll.update({ where: { id: slip.emp }, data: { status: "paid" } });
   });
 });

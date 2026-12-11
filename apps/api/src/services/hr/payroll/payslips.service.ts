@@ -5,7 +5,7 @@ import type { AuthContext } from "../../../lib/access-control.js";
 import { orderDocumentHeader } from "../../order-branding.service.js";
 import { HrError } from "../employees.service.js";
 import { dayText, tenantToday } from "../leave.service.js";
-import { payslipPdf, payslipView, type PayslipCompany, type PayslipSource } from "./payslip-document.js";
+import { payslipPassword, payslipPdf, payslipView, type PayslipCompany, type PayslipSource } from "./payslip-document.js";
 
 /**
  * Payslips as people see them. HR sees any payslip. Everybody else sees only
@@ -17,20 +17,25 @@ const INCLUDE = {
   user: {
     select: {
       name: true, designation: true,
-      employeeProfile: { select: { employeeCode: true, joiningDate: true, uanNumber: true, esiNumber: true, department: { select: { name: true } } } },
+      employeeProfile: { select: { employeeCode: true, joiningDate: true, dateOfBirth: true, uanNumber: true, esiNumber: true, department: { select: { name: true } } } },
     },
   },
 } satisfies Prisma.HrPayrollInclude;
 type Row = Prisma.HrPayrollGetPayload<{ include: typeof INCLUDE }>;
 
-/** The address, CIN and logo are the ones saved for order documents. */
+/**
+ * The company as its order documents show it: name, address, CIN and logo from
+ * Settings → Branding. Payslips and every payroll email use this, so a company
+ * that enters its legal name there sees it everywhere. With that name left
+ * empty, the display name, then the registered name.
+ */
 export async function companyInfo(tenantId: string): Promise<PayslipCompany> {
   const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, settings: true } });
   const header = orderDocumentHeader(tenant);
   const title = (tenant?.settings as { branding?: { title?: unknown } } | null)?.branding?.title;
   const logo = /^data:image\/(?:png|jpeg);base64,(.+)$/.exec(header.logoDataUrl ?? "")?.[1];
   return {
-    name: (typeof title === "string" && title.trim()) || tenant?.name || "Company",
+    name: header.companyName.trim() || (typeof title === "string" && title.trim()) || tenant?.name || "Company",
     address: header.address, cin: header.cin, logo: logo ? Buffer.from(logo, "base64") : null,
   };
 }
@@ -58,11 +63,11 @@ async function find(tenantId: string, id: string, ownerId: string | null): Promi
   return row;
 }
 
-async function toPdf(tenantId: string, row: Row) {
+async function toPdf(tenantId: string, row: Row, password?: string) {
   const [company, today] = await Promise.all([companyInfo(tenantId), tenantToday(prisma, tenantId)]);
   const view = payslipView(sourceOf(row));
   return {
-    buffer: await payslipPdf(view, employeeOf(row), company, today), userId: row.userId,
+    buffer: await payslipPdf(view, employeeOf(row), company, today, password), userId: row.userId,
     filename: `Payslip_${(row.user.employeeProfile?.employeeCode ?? "employee").replace(/[^A-Za-z0-9_-]/g, "_")}_${view.monthName}_${view.year}.pdf`,
   };
 }
@@ -72,6 +77,17 @@ export async function payslipForHr(tenantId: string, id: string) {
   return { id: row.id, status: row.status, employee: employeeOf(row), ...payslipView(sourceOf(row)) };
 }
 export const payslipPdfForHr = async (tenantId: string, id: string) => toPdf(tenantId, await find(tenantId, id, null));
+
+/**
+ * The locked PDF for the employee's "paid" email: their own payslip, paid, and
+ * only with a date of birth on file to make the password. Null otherwise.
+ */
+export async function payslipPdfForEmail(tenantId: string, id: string, userId: string) {
+  const row = await prisma.hrPayroll.findFirst({ where: { id, tenantId, userId, status: "paid" }, include: INCLUDE });
+  const profile = row?.user.employeeProfile;
+  if (!row || !profile?.dateOfBirth) return null;
+  return toPdf(tenantId, row, payslipPassword(profile.employeeCode, profile.dateOfBirth));
+}
 
 export const MyPayslipQuery = z.object({ year: z.coerce.number().int().min(2020).max(2100).optional() });
 

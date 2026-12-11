@@ -69,6 +69,10 @@ export type PaymentDayRule = "last_working_day" | "fixed" | "offset";
 export interface PayrollSettings extends StatutoryRules {
   cycle: { enabled: boolean; cutoffDay: number; paymentDayRule: PaymentDayRule; paymentFixedDay: number; paymentOffsetDays: number };
   canApprove: boolean; approver: { id: string; name: string; active: boolean } | null;
+  /** Attach the payslip PDF, locked, to the employee's "paid" email. */
+  emailPayslipPdf: boolean;
+  /** With the PDF emailed: active people with no date of birth, who get no PDF. */
+  withoutBirthDate: Array<{ id: string; name: string; employeeCode: string }>;
 }
 export interface MyPayslipRow { id: string; month: number; year: number; netSalary: number; paymentDate: string; daysWorked: number; totalWorkingDays: number }
 export type BankInclude = "approved" | "paid" | "all";

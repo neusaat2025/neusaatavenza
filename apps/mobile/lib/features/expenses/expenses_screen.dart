@@ -410,7 +410,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
           ),
           const SizedBox(width: AppSpacing.sm),
           PrKpiCard(
-            label: 'Pending review',
+            label: 'To review',
             value: pending == null ? '\u2014' : '$pending',
             icon: Icons.schedule_outlined,
             color: (pending ?? 0) > 0 ? AppColors.warning : AppColors.success,

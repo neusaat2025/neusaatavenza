@@ -139,7 +139,8 @@ class VisitLoggingScreen extends ConsumerStatefulWidget {
 }
 
 class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
-  final _pageCtrl = PageController();
+  // Created at first build, after initState may have moved past the picker.
+  late final _pageCtrl = PageController(initialPage: _step);
   int _step = 0;
   bool _allowRoutePop = false;
   bool _takeOrderAfterSubmit = false;
@@ -273,6 +274,28 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
     // rep on the picker with the answer filled in makes them tap Continue to
     // confirm a choice they did not make.
     setState(() => _step = 1);
+    unawaited(_completeTarget(parsed, id));
+  }
+
+  /// A stop passes only the client's id and name. Fetch the rest (map
+  /// location and geofence) so the distance check and summary have them.
+  Future<void> _completeTarget(VisitTargetType type, String id) async {
+    final path = switch (type) {
+      VisitTargetType.doctor => 'doctors',
+      VisitTargetType.chemist => 'chemists',
+      VisitTargetType.stockist => 'stockists',
+      VisitTargetType.farm => 'farms',
+    };
+    try {
+      final response = await ref.read(apiClientProvider).get<dynamic>('/$path/$id');
+      if (!mounted || response.data is! Map) return;
+      final full = VisitTarget.fromJson(type, Map<String, dynamic>.from(response.data as Map));
+      // Only if the rep has not picked someone else meanwhile.
+      if (full.id != id || _target?.id != id || _target?.type != type) return;
+      _onTargetPicked(full);
+    } catch (_) {
+      // Keep the id and name; the server still checks the visit's location.
+    }
   }
 
   Future<void> _preselectDoctor(String id) async {
@@ -2214,7 +2237,7 @@ class _StepConfirm extends StatelessWidget {
                   if (sampleCount > 0)
                     _AdditionalRow(
                         icon: Icons.science_outlined,
-                        label: '$sampleCount sample product(s)',
+                        label: '$sampleCount sample unit${sampleCount == 1 ? '' : 's'}',
                         color: AppColors.success),
                   if (detailingCount > 0)
                     _AdditionalRow(icon: Icons.slideshow_outlined,

@@ -859,6 +859,13 @@ final fieldDayTrackingServiceProvider =
   ref.listen(permissionsProvider, (_, next) {
     if (next.valueOrNull?.isWarehouse ?? false) unawaited(service.stop(flush: false));
   });
+  // Tracking belongs to the person signed in. When they sign out (or someone
+  // else signs in) it stops, or the phone keeps recording whoever holds it
+  // into their field day. Recorded points stay in the outbox for their next
+  // sign-in, and an open day resumes then.
+  ref.listen(authNotifierProvider.select((auth) => auth.valueOrNull?.user?.id), (previous, next) {
+    if (previous != null && previous != next) unawaited(service.stop(flush: false));
+  });
   ref.onDispose(() => unawaited(service.dispose()));
   return service;
 });

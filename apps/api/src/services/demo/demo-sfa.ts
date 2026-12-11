@@ -18,6 +18,7 @@ import {
 import bcrypt from "bcryptjs";
 import { uploadFile } from "../../lib/storage.js";
 import { transferToTerritory } from "../sample-stock.service.js";
+import { transitionTourPlan } from "../tour-plan-revisions.service.js";
 import { demoDeckPdf, demoSlidePng } from "./demo-files.js";
 
 let prisma: PrismaClient;
@@ -329,6 +330,12 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
           reorderThreshold: p.reorderThreshold,
           stock: int(p.reorderThreshold + 50, p.reorderThreshold + 500),
           hsnCode: p.hsnCode, gstPercent: p.gstPercent, packSize: p.packSize,
+          // Units as the product screen saves them: stock and samples count
+          // strips, each holding packSize tablets. Without them every picker
+          // says "Unit setup needed".
+          quantityUnit: "strip", quantityUnitSingular: "strip", quantityUnitPlural: "strips",
+          contentQuantity: p.packSize, contentUnit: "tablet", productForm: "tablet",
+          unitVersion: 1, wholePackSampling: true,
           // The first products are handed out as free samples too.
           sampleEnabled: index < DEMO_SAMPLE_PRODUCTS,
         },
@@ -613,11 +620,21 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
       },
     });
 
+    // A rep's plan uses only their own Headquarters and the clients in them:
+    // the server checks every day on each save, so a plan reaching outside
+    // could never be revised. This month has a day for every date (today is
+    // always covered), last month the first eight.
+    const repCity = mi < 2 ? "Bangalore" : "Chennai";
+    const own = terrByCity.get(repCity) ?? territories;
+    const repTerritories = [own[mi % own.length]!, ...own.filter((_, k) => k !== mi % own.length)];
+    const ist = new Date(Date.now() + 5.5 * 3_600_000);
     for (const [offset, status] of [
       [0, TourPlanStatus.submitted],
       [-1, TourPlanStatus.approved],
     ] as const) {
-      const planMonth = monthKey(new Date(new Date().getFullYear(), new Date().getMonth() + offset, 1));
+      const first = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + offset, 1));
+      const planMonth = first.toISOString().slice(0, 7);
+      const dayCount = offset === 0 ? new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate() : 8;
       const plan = await prisma.tourPlan.upsert({
         where: { repId_month: { repId: mr.id, month: planMonth } },
         update: {
@@ -639,22 +656,39 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
         },
       });
 
-      for (let d = 1; d <= 8; d++) {
-        const territory = territories[(mi + d) % territories.length]!;
-        const docStart = (mi * 4 + d) % doctors.length;
+      for (let d = 1; d <= dayCount; d++) {
+        const territory = repTerritories[d % repTerritories.length]!;
+        const docsHere = doctors.filter((doc) => doc.territoryId === territory.id);
+        const chemsHere = chemists.filter((chemist) => chemist.territoryId === territory.id);
+        const docStart = docsHere.length ? (mi * 4 + d) % docsHere.length : 0;
+        const chemStart = chemsHere.length ? d % chemsHere.length : 0;
         await prisma.tourPlanDay.create({
           data: {
             tenantId: tenant.id,
             tourPlanId: plan.id,
-            date: new Date(new Date().getFullYear(), new Date().getMonth() + offset, d + 1),
+            date: new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), d)),
             workType: d % 7 === 0 ? WorkType.office : WorkType.field,
             territoryId: territory.id,
-            doctorIds: doctors.slice(docStart, docStart + 3).map((doc) => doc.id),
-            chemistIds: chemists.slice(d % chemists.length, (d % chemists.length) + 2).map((chemist) => chemist.id),
+            doctorIds: [...docsHere, ...docsHere].slice(docStart, docStart + Math.min(3, docsHere.length)).map((doc) => doc.id),
+            chemistIds: [...chemsHere, ...chemsHere].slice(chemStart, chemStart + Math.min(2, chemsHere.length)).map((chemist) => chemist.id),
             jointWithId: d === 3 ? manager.id : null,
             notes: d % 7 === 0 ? "Monthly review and sample reconciliation" : "Planned doctor calls and chemist follow-up",
           },
         });
+      }
+
+      // The first rep's plan for this month is approved the way a manager
+      // approves one, so its signed snapshot matches what Start day reads.
+      if (offset === 0) {
+        await prisma.tourPlan.update({ where: { id: plan.id }, data: { currentApproverId: manager.id } });
+        if (mi === 0) {
+          const pending = await prisma.tourPlan.findUniqueOrThrow({ where: { id: plan.id } });
+          await transitionTourPlan({
+            actor: { tenantId: tenant.id, sub: manager.id, role: Role.manager },
+            expected: pending, action: "approve",
+            data: { status: TourPlanStatus.approved, currentApproverId: null, approvedAt: daysAgo(1), approverId: manager.id, approverComment: "Approved for demo coverage rhythm." },
+          });
+        }
       }
     }
   }
@@ -1019,11 +1053,15 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
     const visit = pick(completedVisits);
     const cat   = pick(expCats);
     const amount = cat === "lodging" ? int(800, 3500) : cat === "travel" ? int(150, 1200) : cat === "entertainment" ? int(500, 2000) : int(80, 600);
+    const status = i < 20 ? ExpenseStatus.approved : i < 35 ? ExpenseStatus.pending : ExpenseStatus.rejected;
     await prisma.expense.create({
       data: {
         tenantId: tenant.id, repId: visit.repId, visitId: visit.id, category: cat,
-        amount, date: visit.scheduledAt,
-        status: i < 20 ? ExpenseStatus.approved : i < 35 ? ExpenseStatus.pending : ExpenseStatus.rejected,
+        amount, date: visit.scheduledAt, status,
+        // A pending claim waits on the rep's manager, as a real submit does;
+        // without this it sits in nobody's "To review" queue.
+        currentApproverId: status === ExpenseStatus.pending ? manager.id : null,
+        approvedById: status === ExpenseStatus.approved ? manager.id : null,
         notes: `${cat[0]!.toUpperCase() + cat.slice(1)} during doctor visit`,
       },
     });
@@ -1147,9 +1185,13 @@ export async function seedDemoSfa(client: PrismaClient, tenantId: string, people
   /* ─── SECONDARY ORDERS ────────────────────────────────────────────────── */
   console.log("[demo] secondary orders…");
   for (let i = 0; i < 16; i++) {
-    const mr = mrs[i % mrs.length]!;
-    const chemist = chemists[i % chemists.length]!;
-    const stockist = stockists[chemistDefs[i % chemistDefs.length]!.stockistIdx]!;
+    const mi = i % mrs.length;
+    const mr = mrs[mi]!;
+    // Only chemists in the rep's own city (their Headquarters), each with the
+    // stockist it is supplied by: a rep never books for a client they can't see.
+    const mine = chemists.filter((c) => c.city === (mi < 2 ? "Bangalore" : "Chennai"));
+    const chemist = mine[Math.floor(i / mrs.length) % mine.length]!;
+    const stockist = stockists.find((s) => s.id === chemist.stockistId)!;
     const status = i < 6 ? SecondaryOrderStatus.delivered : i < 12 ? SecondaryOrderStatus.invoiced : SecondaryOrderStatus.draft;
     const secOrder = await prisma.secondaryOrder.create({
       data: {

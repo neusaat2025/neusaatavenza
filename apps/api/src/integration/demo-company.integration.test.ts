@@ -84,6 +84,59 @@ describe.skipIf(!url)("demo company (real database)", { timeout: 120_000 }, asyn
     expect(moved._sum.quantity).toBe(onHand._sum.onHand);
   });
 
+  // Start day said "No approved plan exists for this workday", and a plan sent
+  // back for changes could not be saved (2026-12-09): this month's plans were
+  // only submitted, covered the first eight days, and used Headquarters and
+  // doctors outside the rep's own.
+  it("gives reps tour plans inside their Headquarters, and the first rep an approved plan for today", async () => {
+    const { approvedWorkdayPlan } = await import("../services/payroll/approved-workday-plan.js");
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });
+    const today = istToday();
+    const reps = await prisma.user.findMany({ where: { tenantId: tenant.id, role: "mr" }, orderBy: { email: "asc" } });
+    for (const rep of reps) {
+      const mine = new Set((await prisma.repTerritoryAssignment.findMany({ where: { tenantId: tenant.id, repId: rep.id } })).map((a) => a.territoryId));
+      const days = await prisma.tourPlanDay.findMany({ where: { tenantId: tenant.id, tourPlan: { repId: rep.id } }, include: { tourPlan: true } });
+      expect(days.some((d) => d.date.toISOString().slice(0, 10) === today), `${rep.email} has today`).toBe(true);
+      for (const day of days) {
+        const at = `${rep.email} ${day.date.toISOString().slice(0, 10)}`;
+        expect(mine.has(day.territoryId!), at).toBe(true);
+        const clients = [
+          ...await prisma.doctor.findMany({ where: { id: { in: day.doctorIds } } }),
+          ...await prisma.chemist.findMany({ where: { id: { in: day.chemistIds } } }),
+        ];
+        expect(clients.length, at).toBe(day.doctorIds.length + day.chemistIds.length);
+        for (const client of clients) {
+          expect(client.territoryId, `${at} ${client.name}`).toBe(day.territoryId);
+          expect(client.latitude != null && client.longitude != null, `${at} ${client.name}`).toBe(true);
+        }
+      }
+    }
+    const ravi = reps.find((r) => r.email === DEMO_LOGINS.find((l) => l.as === "Field rep")!.email)!;
+    const plan = await prisma.$transaction((tx) => approvedWorkdayPlan(tx, tenant.id, ravi.id, new Date(`${today}T00:00:00Z`)));
+    expect(plan).toMatchObject({ eligible: true });
+    // The others wait for the manager, so the demo has approvals to make.
+    const submitted = await prisma.tourPlan.count({ where: { tenantId: tenant.id, month: today.slice(0, 7), status: "submitted" } });
+    expect(submitted).toBe(reps.length - 1);
+  });
+
+  // Group-1 tablet run (2026-12-09): every product said "Unit setup needed",
+  // a rep's orders went to chemists in another city, and pending claims
+  // waited on nobody, so the manager's "To review" queue was empty.
+  it("sets product units, keeps orders in the rep's Headquarters and routes pending claims", async () => {
+    const { territoryScopeWhere } = await import("../lib/access-control.js");
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });
+    expect(await prisma.product.count({ where: { tenantId: tenant.id, quantityUnit: null } })).toBe(0);
+    const orders = await prisma.secondaryOrder.findMany({ where: { tenantId: tenant.id } });
+    expect(orders.length).toBeGreaterThan(0);
+    for (const order of orders) {
+      const scope = await territoryScopeWhere({ sub: order.repId, tenantId: tenant.id, role: "mr" } as never);
+      expect(await prisma.chemist.count({ where: { tenantId: tenant.id, id: order.chemistId ?? "none", ...scope } }), order.id).toBe(1);
+    }
+    const pending = await prisma.expense.findMany({ where: { tenantId: tenant.id, status: "pending" }, include: { rep: true } });
+    expect(pending.length).toBeGreaterThan(0);
+    for (const claim of pending) expect(claim.currentApproverId, claim.id).toBe(claim.rep.managerId);
+  });
+
   // e-Detailing showed "Service issue" (2026-12-07): the demo's detailing
   // items named files that were never uploaded, so the offline download failed.
   it("uploads a real file for every e-Detailing item", async () => {

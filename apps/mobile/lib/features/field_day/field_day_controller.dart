@@ -64,7 +64,9 @@ class FieldDayController extends AsyncNotifier<FieldDaySessionModel?> {
   Future<FieldDaySessionModel?> build() async {
     FieldDaySessionModel? session;
     try {
-      session = await ref.read(fieldDayApiProvider).today();
+      // Watched, so a sign-out (which rebuilds the API client) clears the
+      // previous person's field day from memory.
+      session = await ref.watch(fieldDayApiProvider).today();
       if (session != null) session = await _overlayPending(session);
       if (session != null) await _persist(session);
     } catch (_) {

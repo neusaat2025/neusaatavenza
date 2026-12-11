@@ -54,7 +54,7 @@ class _PlanDetailingSheetState extends ConsumerState<PlanDetailingSheet> {
       value:_selected.contains(asset.id),
       onChanged:(value)=>setState(()=>value==true?_selected.add(asset.id):_selected.remove(asset.id)),
       title:Text(asset.title),
-      subtitle:Text([asset.productName,asset.principalName,asset.type.toUpperCase()].whereType<String>().where((value)=>value.isNotEmpty).join(' ? ')),
+      subtitle:Text([asset.productName,asset.principalName,asset.type.toUpperCase()].whereType<String>().where((value)=>value.isNotEmpty).join(' · ')),
       secondary:Icon(Icons.slideshow_outlined,color:widget.suggestedProductIds.contains(asset.productId)?AppColors.brand500:scheme.onSurfaceVariant),
       controlAffinity:ListTileControlAffinity.trailing,
     );

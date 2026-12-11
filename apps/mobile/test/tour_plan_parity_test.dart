@@ -661,6 +661,32 @@ void main() {
       expect(find.text('Detailing'), findsNothing);
     });
 
+    // The day listed the planned samples and materials with no doctor, so with
+    // three doctors in a day the manager could not tell who they were for.
+    testWidgets('names the doctor on each planned sample and material', (tester) async {
+      final reviewed = TourPlan.fromJson({
+        'id': 'p2', 'repName': 'Asha Rao', 'month': '2026-08', 'status': 'submitted',
+        'submittedAt': '2026-08-01T10:00:00.000Z', 'days': [fullDayJson()],
+        'review': {
+          'totals': {'plannedDays': 1, 'fieldDays': 1, 'stops': 2, 'doctors': 2, 'sampleUnits': 2, 'detailingMaterials': 1},
+          'days': [{
+            'date': '2026-08-05', 'workType': 'field',
+            'stops': [
+              {'id': 'd1', 'type': 'doctor', 'name': 'Dr. One', 'sequence': 1},
+              {'id': 'd2', 'type': 'doctor', 'name': 'Dr. Two', 'sequence': 2},
+            ],
+            'samples': [{'doctorId': 'd2', 'productId': 'p1', 'productName': 'GlucoBalance', 'quantity': 2}],
+            'detailings': [{'targetType': 'doctor', 'targetId': 'd2', 'assetId': 'a1', 'assetTitle': 'Starter Visual'}],
+          }],
+        },
+      });
+      await pumpReview(tester, reviewed);
+      await tester.tap(find.textContaining('5 Aug'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Dr. Two: GlucoBalance'), findsOneWidget);
+      expect(find.textContaining('Dr. Two: Starter Visual'), findsOneWidget);
+    });
+
     testWidgets('summarises the plan the manager is deciding on', (tester) async {
       await pumpReview(tester, plan);
       expect(find.text('Asha Rao · August 2026'), findsOneWidget);

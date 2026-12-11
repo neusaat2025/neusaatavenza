@@ -272,7 +272,9 @@ class _PlanReviewSheetState extends ConsumerState<PlanReviewSheet> {
         border: Border.all(color: style.border(brightness)),
         borderRadius: BorderRadius.circular(AppRadius.md),
       ),
-      child: ExpansionTile(
+      // Its own transparent Material, so the row's tap feedback is drawn above
+      // the coloured box instead of hidden behind it.
+      child: Material(type: MaterialType.transparency, child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
         childrenPadding: const EdgeInsets.fromLTRB(
           AppSpacing.md, 0, AppSpacing.md, AppSpacing.md),
@@ -315,7 +317,7 @@ class _PlanReviewSheetState extends ConsumerState<PlanReviewSheet> {
               Padding(
                 padding: const EdgeInsets.only(top: 5),
                 child: Text(
-                  '${sample.productName ?? 'Product'} · ${sample.units.quantity(sample.quantity)}'
+                  '${_forStop(day, sample.doctorId)}${sample.productName ?? 'Product'} · ${sample.units.quantity(sample.quantity)}'
                   '${sample.allocations.isEmpty ? '' : ' · ${sample.allocations.map((a) => '${a.batchNo ?? a.batchId} × ${a.quantity}').join(' + ')}'}',
                   style: AppTextStyles.bodySm,
                 ),
@@ -327,7 +329,7 @@ class _PlanReviewSheetState extends ConsumerState<PlanReviewSheet> {
             for (final item in day.detailings)
               Padding(
                 padding: const EdgeInsets.only(top: 5),
-                child: Text('${item.assetTitle ?? 'Material'}${item.productName == null ? '' : ' · ${item.productName}'}',
+                child: Text('${_forStop(day, item.targetId)}${item.assetTitle ?? 'Material'}${item.productName == null ? '' : ' · ${item.productName}'}',
                   style: AppTextStyles.bodySm),
               ),
           ],
@@ -339,8 +341,17 @@ class _PlanReviewSheetState extends ConsumerState<PlanReviewSheet> {
             if ((day.notes ?? '').isNotEmpty) Text('Notes: ${day.notes}', style: AppTextStyles.bodySm),
           ],
         ],
-      ),
+      )),
     );
+  }
+
+  /// "Dr. Name: " for the stop a planned item is for, so a day with several
+  /// doctors shows who gets what.
+  String _forStop(TourPlanReviewDay day, String id) {
+    for (final stop in day.stops) {
+      if (stop.id == id) return '${stop.name}: ';
+    }
+    return '';
   }
 
   Widget _detailHeading(String label) => Align(

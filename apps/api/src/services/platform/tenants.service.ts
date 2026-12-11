@@ -20,6 +20,7 @@ import { estimateMonthly } from "./billing.js";
 import { recordPlatformAudit } from "./audit.js";
 import { downgradeImpact } from "./downgrade-impact.service.js";
 import { DEFAULT_ZONE, dayIn, daysLeft, hasLapsed, zoneOf } from "./renewal.js";
+import { tellRenewalChanged } from "./renewal-changed.js";
 
 /** Domain error mapped to an HTTP status by the route layer. */
 export class PlatformError extends Error {
@@ -370,6 +371,7 @@ export async function updateTenant(adminId: string, tenantId: string, input: Upd
     return updated;
   });
   invalidateEntitlements(tenantId);
+  if (input.validUntil !== undefined) tellAdminsOfDate(tenantId, before.validUntil, after.validUntil);
   return { id: after.id };
 }
 
@@ -433,6 +435,12 @@ export async function setTenantStatus(
     });
   });
   invalidateEntitlements(tenantId);
+  if (action === "extend") tellAdminsOfDate(tenantId, tenant.validUntil, opts.validUntil ?? null);
+}
+
+/** After the date is saved: the company's admins are told, without holding up the console. */
+function tellAdminsOfDate(tenantId: string, before: Date | null, after: Date | null) {
+  void tellRenewalChanged(tenantId, before, after).catch((err) => console.warn("[renewal] telling admins of a changed date failed:", (err as Error).message));
 }
 
 export async function resendInvite(adminId: string, tenantId: string, userId?: string) {

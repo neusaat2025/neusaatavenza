@@ -73,6 +73,8 @@ export interface PayrollSettings extends StatutoryRules {
   emailPayslipPdf: boolean;
   /** With the PDF emailed: active people with no date of birth, who get no PDF. */
   withoutBirthDate: Array<{ id: string; name: string; employeeCode: string }>;
+  /** False until the company has an active financial year with tax slabs; TDS then uses the built-in 2025-26 new regime. */
+  taxSetUp: boolean;
 }
 export interface MyPayslipRow { id: string; month: number; year: number; netSalary: number; paymentDate: string; daysWorked: number; totalWorkingDays: number }
 export type BankInclude = "approved" | "paid" | "all";

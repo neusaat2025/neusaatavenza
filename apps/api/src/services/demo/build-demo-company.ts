@@ -57,7 +57,7 @@ export async function buildDemoCompany(prisma: PrismaClient, password: string, l
   const tenant = await prisma.tenant.create({
     data: {
       name: "Demo Pharma", slug: DEMO_SLUG, status: "active", planId: plan.id, planStartsAt: new Date(),
-      minBillableUsers: 1, maxUsers: null, freeWarehouseUsers: 0, maxWageWorkers: 0, ratePerUser: null, validUntil,
+      minBillableUsers: 1, maxUsers: null, freeWarehouseUsers: 0, maxWageWorkers: 5, ratePerUser: null, validUntil,
       settings: { codePrefix: "DEMO", demo: true, timezone: "Asia/Kolkata", features: { managerEffectiveHeadquarterScope: true } } as Prisma.InputJsonValue,
     },
   });
@@ -85,10 +85,10 @@ export async function buildDemoCompany(prisma: PrismaClient, password: string, l
   log("[demo] people and attendance…");
   const hrResult = await seedDemoHr(prisma, tenant.id, { owner, hr, manager, reps, staff: [anand, meena] }, today);
   log("[demo] field days…");
-  const field = await seedDemoField(prisma, tenant.id, { manager, reps }, today);
+  const field = await seedDemoField(prisma, tenant.id, { owner, manager, reps }, today);
   log("[demo] payroll…");
   const payroll = await seedDemoPayroll(prisma, tenant.id, owner, [
-    [owner, 150000], [hr, 60000], [manager, 75000], [reps[0]!, 35000], [reps[1]!, 32000], [reps[2]!, 30000], [anand, 28000], [meena, 25000],
+    [owner, 150000], [hr, 60000], [manager, 75000], [reps[0]!, 35000], [reps[1]!, 32000], [reps[2]!, 30000], [anand, 28000], [meena, 18000], // Meena is under the ESI limit, so the ESI register has an entry
   ], today);
   for (const p of payroll.problems) log(`[demo] payroll note: ${p}`);
   log(`[demo] ready: ${tenant.name} (${tenant.id}), ${hrResult.employees} people, ${field.fieldDays} field days, ${payroll.paid} payslips paid for ${payroll.month}/${payroll.year}`);

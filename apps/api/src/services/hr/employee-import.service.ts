@@ -83,7 +83,6 @@ async function plan(actor: AuthContext, rows: Row[]) {
 
   const seenEmail = new Map<string, number>(), seenCode = new Map<string, number>();
   const planned: Planned[] = [];
-  let newUsers = 0;
   rows.forEach((r, row) => {
     const fail = (message: string) => problems.push({ row, message });
     const email = r.email?.toLowerCase();
@@ -131,7 +130,6 @@ async function plan(actor: AuthContext, rows: Row[]) {
       const field = issue.path.join(".") || "row";
       return fail(field === "joiningDate" && !r.joiningDate ? "Enter the joining date." : `${field}: ${issue.message}`);
     }
-    if (!existing) newUsers++;
 
     let manager: Planned["manager"] = null;
     if (r.manager) {
@@ -171,7 +169,10 @@ async function plan(actor: AuthContext, rows: Row[]) {
   for (const p of planned) {
     if (!visit(p) && !problems.some((x) => x.row === p.row)) problems.push({ row: p.row, message: "The manager on this row could not be added, or managers in the list report to each other in a loop." });
   }
-  return { problems: problems.sort((a, b) => a.row - b.row), order: order.filter((p) => !problems.some((x) => x.row === p.row)), newUsers };
+  const ready = order.filter((p) => !problems.some((x) => x.row === p.row));
+  // Only rows that will be saved: a row refused later (say, for its manager) is not a new user.
+  const newUsers = ready.filter((p) => !p.input.userId).length;
+  return { problems: problems.sort((a, b) => a.row - b.row), order: ready, newUsers };
 }
 
 export async function importEmployees(actor: AuthContext, input: z.infer<typeof ImportEmployees>) {

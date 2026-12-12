@@ -186,6 +186,24 @@ async function tell(tenantId: string, userId: string | null, title: string, body
   await appendNotification({ tenantId, userId, title, body, deepLink: link, category: "reminder", type: "appraisal", sourceType: "appraisal", sourceEntityId: reviewId }).catch(() => {});
 }
 
+/**
+ * The steps that wait for HR: admins and people whose HR role can change
+ * appraisals are told, never the person reviewed or whoever did the step.
+ */
+async function tellHr(tenantId: string, except: string[], title: string, name: string, next: string, reviewId: string) {
+  const people = await prisma.user.findMany({
+    where: {
+      tenantId, accountStatus: "ACTIVE", id: { notIn: except },
+      OR: [
+        { role: { in: ["admin", "super_admin"] } },
+        { tenantRoles: { some: { role: { isActive: true, permissions: { some: { module: "hr_appraisals", access: { in: ["write", "full"] } } } } } } },
+      ],
+    },
+    select: { id: true },
+  }).catch(() => []);
+  for (const p of people) await tell(tenantId, p.id, title, `${name}: ${next}`, "/people/appraisals", reviewId);
+}
+
 export async function startReview(actor: AuthContext, input: z.output<typeof StartReview>) {
   const { tenantId } = actor;
   const cycle = await cycleOf(prisma, tenantId, input.cycleId);
@@ -341,6 +359,7 @@ export async function submitSelfReview(actor: AuthContext, reviewId: string, inp
   const r = await ownReview(actor, reviewId, ["draft"], "The self review");
   if (!r.goals.length) throw new HrError(409, "NO_GOALS", "Add at least one goal first.");
   await move(actor.tenantId, r.id, "draft", { status: "self_review", selfComments: input.selfComments ?? null, overallSelfRating: input.overallSelfRating ?? null, submittedAt: new Date() });
+  void tellHr(actor.tenantId, [r.userId], "Self review submitted", r.user.name, "send it to the reviewer.", r.id);
   return getMyReview(actor, r.id);
 }
 
@@ -351,6 +370,7 @@ export async function submitManagerReview(actor: AuthContext, reviewId: string, 
   await move(actor.tenantId, r.id, "manager_review", {
     status: "hr_review", managerComments: input.managerComments ?? null, overallManagerRating: input.overallManagerRating ?? null, managerReviewedAt: new Date(),
   });
+  void tellHr(actor.tenantId, [r.userId, actor.sub], "Manager review done", r.user.name, "complete the HR review.", r.id);
   return view(actor.tenantId, await reviewRow(actor.tenantId, r.id));
 }
 

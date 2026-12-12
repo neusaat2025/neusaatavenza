@@ -173,3 +173,13 @@ Tracker: `neusaatavenza-demo\uat\Avenza-Plan-Test-Tracker.xlsx` (outside the rep
 - **Wording:** "renewed until <day>" for a later date (and "can sign in again" if it had lapsed); "end date changed to <day> (was <day>)" for an earlier one; "no longer has an end date" when it is removed.
 - **No message:** when the date did not change, for anyone else in the company, or for a suspended company.
 - **Tests:** in `platform-renewals.integration.test.ts`.
+
+## HR module test by plan, web and API (2026-12-11 to 12)
+
+Tracker: `neusaatavenza-demo\uat\Avenza-HR-Test-Tracker.xlsx` (built by `uat\scripts\build_hr_tracker.py` from `uat\hr-test\*.json`; screenshots in `uat\hr-test\ui`). Journeys ran on the production demo; plan checks on the local rehearsal companies. Plan gating was right everywhere: 128 server checks and 8 on-screen checks (Core and Pro no HR, Workforce its 6 features, Enterprise all). Mobile checks not run (tablet not connected).
+- **BUG-HR-03:** appraisal steps now notify HR (admins, owner, HR roles with appraisal write) after the self review and after the manager review (`tellHr` in `appraisals.service.ts`).
+- **BUG-HR-04:** the import preview counts new users only from rows that will be saved (`employee-import.service.ts`).
+- **BUG-HR-06:** payroll settings return `taxSetUp`; the payroll page warns about missing tax slabs only when it is false.
+- **Demo data (owner's decisions 2026-12-12):** every employee has a date of birth and bank details (BUG-HR-01); wage-worker limit 5 (BUG-HR-02); salaries carry PF, employer PF, gratuity and, under the ESI limit, ESI and employer ESI, worked out by the company's rules (payroll ignores these lines, so no pay change); Meena earns 18,000 so the ESI register has an entry; field attendance is on from the first of the current month with a "Field day" shift (the product allows at most 31 days back, so last month's paid payroll is unchanged), with one counted day, one waiting and one for HR review this month (BUG-HR-05).
+- **Kept as HRMS (owner 2026-12-12):** overtime stays out of ESI and professional tax. Since 21 Nov 2025 ESI uses the Code on Social Security wage definition, which commentary says excludes overtime (subject to the 50% rule); the owner will confirm with a CA. Not yet checked: whether payroll applies the 50% add-back rule to PF and ESI wages.
+- **Tests:** `demo-company`, `hr-appraisals`, `hr-part4` and `hr-payroll` integration suites; web `components/people/payroll-tax-banner.test.ts`.

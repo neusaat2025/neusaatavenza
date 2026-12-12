@@ -1,4 +1,5 @@
 import type { PrismaClient, User } from "@prisma/client";
+import { encryptPii } from "../../lib/pii.js";
 
 /**
  * HR demo data for the demo company: departments, employee records, leave
@@ -38,9 +39,20 @@ export async function seedDemoHr(prisma: PrismaClient, tenantId: string, p: HrPe
     [ravi, "EMP-0004", sales, "2024-02-01"], [priya, "EMP-0005", sales, "2024-05-20"], [amit, "EMP-0006", sales, "2024-07-14"],
     [anand, "EMP-0007", sales, "2024-09-02"], [meena, "EMP-0008", accounts, "2024-11-03"],
   ];
-  for (const [u, code, d, joined] of staff) {
+  // A date of birth and bank details for everyone, so the bank transfer sheet
+  // and the locked payslip PDF (code + date of birth) can be shown. Made-up
+  // accounts, encrypted as the employee screen does.
+  const births = ["1978-03-14", "1988-07-02", "1984-11-21", "1993-05-09", "1995-12-17", "1996-08-30", "1990-02-11", "1997-10-05"];
+  const banks: Array<[string, string, string]> = [["HDFC Bank", "HDFC0001234", "Anna Nagar"], ["State Bank of India", "SBIN0000456", "T Nagar"], ["ICICI Bank", "ICIC0002345", "Adyar"], ["Axis Bank", "UTIB0000789", "Velachery"]];
+  for (const [i, [u, code, d, joined]] of staff.entries()) {
+    const [bankName, bankIfsc, bankBranch] = banks[i % banks.length]!;
+    const account = `5010${String(1000000 + i * 7919).padStart(8, "0")}`;
     await prisma.employeeProfile.create({
-      data: { tenantId: t, userId: u.id, employeeCode: code, departmentId: d.id, workLocationId: loc.id, joiningDate: D(joined), wfhLeaveEligible: u.id === meena.id },
+      data: {
+        tenantId: t, userId: u.id, employeeCode: code, departmentId: d.id, workLocationId: loc.id, joiningDate: D(joined), wfhLeaveEligible: u.id === meena.id,
+        dateOfBirth: D(births[i]!), bankName, bankIfsc, bankBranch,
+        bankAccountEnc: encryptPii(account, { tenantId: t, userId: u.id, field: "bankAccount" }), bankAccountLast4: account.slice(-4),
+      },
     });
   }
 

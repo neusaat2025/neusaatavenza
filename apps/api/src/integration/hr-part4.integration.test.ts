@@ -313,6 +313,8 @@ describe.skipIf(!url)("HR part 4 (real database)", async () => {
       ];
       const preview = await ok(imp("admin", rows, true));
       expect(preview.problems.map((p: { row: number }) => p.row)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+      // Counts are of the rows that would be saved: rows refused for their manager are not new users.
+      expect(preview).toMatchObject({ ready: 1, newUsers: 1, existingUsers: 0 });
       expect(preview.problems.map((p: { message: string }) => p.message).join(" | ")).toMatch(
         /Enter the email.*also on row 1.*another organisation.*already has an employee record.*Admins are added under Users.*No active department is called "Marketing".*joiningDate.*No active manager or admin.*already used.*not as a manager.*Enter the joining date/,
       );

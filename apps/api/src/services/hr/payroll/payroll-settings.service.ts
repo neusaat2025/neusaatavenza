@@ -5,6 +5,7 @@ import type { AuthContext } from "../../../lib/access-control.js";
 import { actsForCompany } from "../custom-roles.js";
 import { HrError } from "../employees.service.js";
 import { lockComponents } from "./ctc.service.js";
+import { activeRegimes } from "./tax.service.js";
 import { DEFAULT_STATUTORY_RULES, type PayrollCycle, type StatutoryRules } from "./payroll-calculation.js";
 
 /** HRMS "payroll_cycle", "statutory_rules" and the payroll approver, with the HRMS limits. */
@@ -68,6 +69,8 @@ export async function getPayrollSettings(actor: AuthContext) {
     approver: approver && { id: approver.id, name: approver.name, active: approver.accountStatus === "ACTIVE" },
     emailPayslipPdf: settings.emailPayslipPdf,
     withoutBirthDate: withoutBirthDate.map((p) => ({ id: p.userId, name: p.user.name, employeeCode: p.employeeCode })),
+    // Without an active financial year with slabs, income tax falls back to the built-in 2025-26 new regime.
+    taxSetUp: !!(await activeRegimes(prisma, tenantId))?.some((r) => r.slabs?.length),
   };
 }
 

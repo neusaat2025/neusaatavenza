@@ -162,9 +162,11 @@ function PayRuns() {
       </div>
 
       {settings.data && !settings.data.approver && <p className="text-xs" style={muted}>No payroll approver is chosen, so only the company owner can approve. Choose one in Settings.</p>}
-      <div className="pr-alert pr-alert-warning text-sm">
-        <div>Income tax (TDS) uses the 2025-26 new-regime slabs until tax declarations and settings are added. Check TDS before paying real salaries.</div>
-      </div>
+      {settings.data && settings.data.taxSetUp === false && (
+        <div className="pr-alert pr-alert-warning text-sm">
+          <div>Income tax (TDS) uses the 2025-26 new-regime slabs until the tax settings are added under Tax. Check TDS before paying real salaries.</div>
+        </div>
+      )}
 
       {canWrite && <CheckPanel key={`${year}-${month}`} month={month} year={year} started={anything} />}
 

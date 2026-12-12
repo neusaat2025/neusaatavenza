@@ -41,9 +41,62 @@ describe.skipIf(!url)("demo company (real database)", { timeout: 120_000 }, asyn
     const last = new Date(`${today.slice(0, 7)}-01T00:00:00Z`); last.setUTCMonth(last.getUTCMonth() - 1);
     expect(built.payroll).toMatchObject({ month: last.getUTCMonth() + 1, year: last.getUTCFullYear(), problems: [] });
     expect(await prisma.hrPayroll.count({ where: { tenantId: tenant.id, status: "paid" } })).toBe(8);
-    expect(await prisma.fieldDaySession.count({ where: { tenantId: tenant.id } })).toBe(4);
+    expect(await prisma.fieldDaySession.count({ where: { tenantId: tenant.id } })).toBeGreaterThanOrEqual(4);
     expect(await prisma.hrAttendance.count({ where: { tenantId: tenant.id, date: { gte: new Date(`${today.slice(0, 7)}-01`) } } })).toBeGreaterThan(0);
     expect(await prisma.hrLeaveRequest.count({ where: { tenantId: tenant.id, status: "pending" } })).toBe(2);
+  });
+
+  // HR test 2026-12-11: the bank sheet, the locked payslip PDF (its password is
+  // the code and date of birth) and the wage register could not be shown.
+  it("gives every employee a date of birth and bank details, and room for wage workers", async () => {
+    const { decryptPii } = await import("../lib/pii.js");
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });
+    expect(tenant.maxWageWorkers).toBeGreaterThan(0);
+    const profiles = await prisma.employeeProfile.findMany({ where: { tenantId: tenant.id } });
+    expect(profiles).toHaveLength(8);
+    for (const p of profiles) {
+      expect(p.dateOfBirth, p.employeeCode).not.toBeNull();
+      expect(p.bankIfsc, p.employeeCode).toMatch(/^[A-Z]{4}0[A-Z0-9]{6}$/);
+      const account = decryptPii(p.bankAccountEnc!, { tenantId: tenant.id, userId: p.userId, field: "bankAccount" });
+      expect(account).toMatch(/^\d{11,16}$/);
+      expect(p.bankAccountLast4).toBe(account.slice(-4));
+    }
+  });
+
+  // HR test 2026-12-12 (owner's decisions): the salary card showed no employer
+  // contributions, the ESI register was empty and field attendance was off.
+  it("shows employer PF and ESI on salaries, has someone under the ESI limit, and counts field days from this month", async () => {
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });
+    const today = istToday();
+    const thisMonth = `${today.slice(0, 7)}-01`;
+    const ctc = await prisma.hrEmployeeCtc.findMany({ where: { tenantId: tenant.id }, include: { component: true } });
+    const codes = (userId: string) => ctc.filter((c) => c.userId === userId).map((c) => c.component.code);
+    const users = [...new Set(ctc.map((c) => c.userId))];
+    expect(users).toHaveLength(8);
+    for (const u of users) expect(codes(u), u).toEqual(expect.arrayContaining(["PF", "EMP_PF", "GRATUITY"]));
+    // Employer PF follows the PF ceiling, as payroll does: 12% of at most 15,000.
+    expect(Math.max(...ctc.filter((c) => c.component.code === "EMP_PF").map((c) => Number(c.amount)))).toBe(1800);
+
+    const meena = await prisma.user.findFirstOrThrow({ where: { tenantId: tenant.id, name: "Meena Das" } });
+    expect(codes(meena.id)).toEqual(expect.arrayContaining(["ESI", "EMP_ESI"]));
+    const slip = await prisma.hrPayroll.findFirstOrThrow({ where: { tenantId: tenant.id, userId: meena.id, status: "paid" } });
+    expect(Number(slip.esi)).toBeGreaterThan(0);
+    expect(Number(slip.employerEsi)).toBeGreaterThan(0);
+
+    // Switched on as a customer would (at most 31 days back): from the first of
+    // this month, so last month's paid payroll is untouched.
+    const settings = await prisma.hrSettings.findUniqueOrThrow({ where: { tenantId: tenant.id }, include: { fieldShift: true } });
+    expect(settings.fieldAttendanceFrom?.toISOString().slice(0, 10)).toBe(thisMonth);
+    expect(settings.fieldShift).toMatchObject({ isActive: true });
+    expect(Number(settings.fieldShift!.minHours)).toBeGreaterThan(0);
+    const days = await prisma.hrFieldDay.findMany({ where: { tenantId: tenant.id, date: { gte: new Date(thisMonth) } } });
+    const holidays = new Set((await prisma.hrHoliday.findMany({ where: { tenantId: tenant.id } })).map((h) => h.date.toISOString().slice(0, 10)));
+    const usable = Array.from({ length: Number(today.slice(8)) - 1 }, (_, i) => `${today.slice(0, 8)}${String(i + 1).padStart(2, "0")}`)
+      .filter((d) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()) && Number(d.slice(8)) % 7 !== 0 && !holidays.has(d));
+    // Early in a month there may be no finished working day yet.
+    if (usable.length >= 2) {
+      expect(new Set(days.map((d) => d.outcome))).toEqual(new Set(["counted", "review", "waiting"]));
+    }
   });
 
   // The reps' Doctors, Chemists and Stockists lists were empty (2026-12-07):

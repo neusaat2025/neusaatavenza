@@ -66,6 +66,16 @@ describe.skipIf(!url)("Appraisals (real database)", async () => {
     const r = await res;
     return `${r.statusCode} ${r.json().code ?? r.json().error}`;
   };
+  /** Waits for the fire-and-forget notifications; who got one with this title about this review. */
+  const toldAbout = async (title: string, reviewId: string) => {
+    for (let i = 0; i < 40; i++) {
+      const rows = await prisma.notification.findMany({ where: { tenantId: s.t, title, sourceEntityId: reviewId }, select: { userId: true } });
+      if (rows.length) { await new Promise((r) => setTimeout(r, 100)); break; }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const rows = await prisma.notification.findMany({ where: { tenantId: s.t, title, sourceEntityId: reviewId }, select: { userId: true } });
+    return Object.entries(ids).filter(([, id]) => rows.some((r) => r.userId === id)).map(([who]) => who).sort();
+  };
   async function addPerson(tenantId: string, who: string, role: string, extra: { managerId?: string; wage?: boolean } = {}) {
     const u = await prisma.user.create({
       data: {
@@ -148,6 +158,8 @@ describe.skipIf(!url)("Appraisals (real database)", async () => {
     expect(await code(call("mgr", "PATCH", `/hr-my-appraisal/goals/${goal}`, { managerRating: 4 }))).toBe("409 WRONG_STEP");
     const { review: r } = await ok(call("emp", "POST", `/hr-my-appraisal/reviews/${review.emp}/self-review`, { selfComments: "Good year", overallSelfRating: 4.5 }));
     expect(r).toMatchObject({ status: "self_review", overallSelfRating: 4.5, goals: [{ achievement: "₹13 lakh", selfRating: 4.5 }] });
+    // HR must send it on, so HR is told: admins and HR roles that can change appraisals, never read-only ones.
+    expect(await toldAbout("Self review submitted", review.emp!)).toEqual(["admin", "hrc", "owner"]);
     // As HRMS: goals can still be adjusted, but not the self assessment.
     await ok(call("emp", "PATCH", `/hr-my-appraisal/goals/${goal}`, { weightage: 70 }));
     expect(await code(call("emp", "PATCH", `/hr-my-appraisal/goals/${goal}`, { selfRating: 5 }))).toBe("409 WRONG_STEP");
@@ -168,6 +180,7 @@ describe.skipIf(!url)("Appraisals (real database)", async () => {
     expect(await code(call("emp", "POST", `/hr-my-appraisal/reviews/${review.emp}/manager-review`, { overallManagerRating: 5 }))).toBe("404 NOT_FOUND");
     const { review: r } = await ok(call("mgr", "POST", `/hr-my-appraisal/reviews/${review.emp}/manager-review`, { managerComments: "Strong year", overallManagerRating: 4 }));
     expect(r).toMatchObject({ status: "hr_review", overallManagerRating: 4, finalRating: null, managerComments: "Strong year", goals: [{ managerRating: 4 }] });
+    expect(await toldAbout("Manager review done", review.emp!)).toEqual(["admin", "hrc", "owner"]);
   });
 
   it("is completed by HR, salary increase included, and acknowledged by the employee", async () => {

@@ -143,6 +143,10 @@ describe.skipIf(!url)("Statutory registers (real database)", async () => {
     expect(pf.rows.map((r: { name: string }) => r.name)).toEqual(["anil Person", "bina Person"]);
     expect(pf.rows[0]).toMatchObject({ number: "100200300400", payslip: "paid", pfWages: 15000, gross: 20000, daysWorked: 29, unpaidDays: 1, employee: 1800, employer: 1800, total: 3600 });
     expect(pf.totals).toEqual({ pfWages: 27000, gross: 36000, daysWorked: 59, unpaidDays: 1, employee: 3240, employer: 3240, total: 6480 });
+    // A payslip from before 2026-12-12 has no PF wage saved: PF was then on basic up to the limit.
+    await payslip(s.t, "anil", "paid", { basic: 40000, gross: 50000, pf: 1800, erPf: 1800 }, 9);
+    const older = await ok(register("viewer", "kind=pf&month=9&year=2026"));
+    expect(older.rows[0]).toMatchObject({ pfWages: 15000, employee: 1800 });
     // Deducted, but no UAN on the record.
     expect(pf.missingNumber.map((m: { name: string }) => m.name)).toEqual(["bina Person"]);
 

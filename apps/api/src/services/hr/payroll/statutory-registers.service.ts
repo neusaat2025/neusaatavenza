@@ -6,6 +6,7 @@ import { HrError } from "../employees.service.js";
 import { companyInfo } from "./payslips.service.js";
 import { round2 } from "./payroll-calculation.js";
 import { monthName } from "./pay-lock.js";
+import { loadPaySettings } from "./payroll-settings.service.js";
 
 /**
  * Monthly statutory registers: PF, ESI, professional tax and TDS, one row a
@@ -53,7 +54,7 @@ async function findPayslips(tenantId: string, q: { kind: Kind; month: number; ye
   const amount = q.kind === "pf" ? { OR: [{ pf: { gt: 0 } }, { employerPf: { gt: 0 } }] }
     : q.kind === "esi" ? { OR: [{ esi: { gt: 0 } }, { employerEsi: { gt: 0 } }] }
       : q.kind === "pt" ? { professionalTax: { gt: 0 } } : { tds: { gt: 0 } };
-  return prisma.hrPayroll.findMany({
+  const rows = await prisma.hrPayroll.findMany({
     where: { tenantId, month: q.month, year: q.year, status: { in: [...STATUSES[q.include]] }, ...amount },
     select: {
       userId: true, status: true, basicSalary: true, pfWages: true, grossSalary: true, otAmount: true, daysWorked: true, lossOfPayDays: true,
@@ -62,14 +63,16 @@ async function findPayslips(tenantId: string, q: { kind: Kind; month: number; ye
     },
     orderBy: [{ user: { name: "asc" } }, { userId: "asc" }],
   });
+  // Payslips from before 2026-12-12 did not keep their PF wage: PF was then on basic up to the company's limit.
+  const limit = rows.some((r) => r.pfWages === null) ? (await loadPaySettings(prisma, tenantId)).statutory.pf.ceilingBasic : 0;
+  return rows.map((r) => ({ ...r, pfWagesShown: r.pfWages !== null ? Number(r.pfWages) : Math.min(Number(r.basicSalary), limit) }));
 }
 type Payslip = Awaited<ReturnType<typeof findPayslips>>[number];
 
 function values(kind: Kind, p: Payslip): Record<string, number | string | null> {
   const n = (d: { toString(): string }) => Number(d);
   switch (kind) {
-    // Payslips from before 2026-12-12 did not keep it: PF was then always on basic.
-    case "pf": return { pfWages: n(p.pfWages ?? p.basicSalary), gross: n(p.grossSalary), daysWorked: n(p.daysWorked), unpaidDays: n(p.lossOfPayDays), employee: n(p.pf), employer: n(p.employerPf), total: round2(n(p.pf) + n(p.employerPf)) };
+    case "pf": return { pfWages: p.pfWagesShown, gross: n(p.grossSalary), daysWorked: n(p.daysWorked), unpaidDays: n(p.lossOfPayDays), employee: n(p.pf), employer: n(p.employerPf), total: round2(n(p.pf) + n(p.employerPf)) };
     case "esi": return { gross: n(p.grossSalary), overtime: n(p.otAmount), daysWorked: n(p.daysWorked), employee: n(p.esi), employer: n(p.employerEsi), total: round2(n(p.esi) + n(p.employerEsi)) };
     case "pt": return { gross: n(p.grossSalary), state: p.user.employeeProfile?.state ?? null, employee: n(p.professionalTax) };
     case "tds": return { gross: n(p.grossSalary), overtime: n(p.otAmount), employee: n(p.tds) };

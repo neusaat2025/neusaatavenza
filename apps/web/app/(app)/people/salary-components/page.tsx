@@ -83,7 +83,7 @@ function Body() {
           <section key={type} aria-label={title} className="space-y-2">
             <h2 className="text-base font-semibold">{title} <span className="text-sm font-normal" style={muted}>({list.length})</span></h2>
             {list.length === 0 ? <p className="text-sm" style={muted}>None yet.</p> : (
-              <Table head={["Code", "Name", "Worked out as", "Default", "Taxable", "Mandatory", "Status", ""]}>
+              <Table head={["Code", "Name", "Worked out as", "Default", "Taxable", "Mandatory", ...(type === "earning" ? ["PF wages (Code)"] : []), "Status", ""]}>
                 {list.map((c) => {
                   const warn = looksBuiltIn(c.code, c.type);
                   return (
@@ -99,6 +99,12 @@ function Body() {
                       </td>
                       <td className="px-4 py-3">{c.isTaxable ? "Yes" : "No"}</td>
                       <td className="px-4 py-3">{c.isMandatory ? "Yes" : "No"}</td>
+                      {type === "earning" && (
+                        <td className="px-4 py-3">
+                          {c.countsAsWages ? "Yes" : "No"}
+                          <div className="text-xs" style={muted}>{c.codeWages === null || c.code === "BASIC" ? "By the Code" : "Marked by HR"}</div>
+                        </td>
+                      )}
                       <td className="px-4 py-3"><Badge tone={c.isActive ? "success" : "neutral"}>{c.isActive ? "Active" : "Inactive"}</Badge></td>
                       <td className="space-x-2 whitespace-nowrap px-4 py-3 text-right">
                         {canWrite && <Button size="sm" variant="secondary" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>Edit</Button>}
@@ -128,6 +134,7 @@ function ComponentModal({ component, onClose }: { component: SalaryComponent | n
     defaultValue: component ? String(component.calculationType === "fixed" ? Math.round(component.defaultValue * 12 * 100) / 100 : component.defaultValue) : "",
     displayOrder: String(component?.displayOrder ?? ""), isTaxable: String(component?.isTaxable ?? true),
     isMandatory: String(component?.isMandatory ?? false), isActive: String(component?.isActive ?? true),
+    codeWages: component?.codeWages == null ? "" : String(component.codeWages),
   });
   const set = (key: string, value: string) => setForm((f) => ({ ...f, [key]: key === "code" ? value.toUpperCase() : value }));
   const percentage = form.calculationType === "percentage";
@@ -141,6 +148,7 @@ function ComponentModal({ component, onClose }: { component: SalaryComponent | n
       percentageOf: percentage ? form.percentageOf : null,
       defaultValue: percentage ? entered : Math.round((entered / 12) * 100) / 100,
       displayOrder: Number(form.displayOrder) || 0, isTaxable: form.isTaxable === "true", isMandatory: form.isMandatory === "true",
+      codeWages: form.codeWages === "" ? null : form.codeWages === "true",
       ...(component ? { isActive: form.isActive === "true" } : {}),
     }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["salary-components"] }); toast({ title: "Component saved", tone: "success" }); onClose(); },
@@ -163,6 +171,13 @@ function ComponentModal({ component, onClose }: { component: SalaryComponent | n
           <TextInput form={form} set={set} name="displayOrder" type="number" label="Display order" hint="Smaller numbers come first" />
           <SelectInput form={form} set={set} name="isTaxable" label="Taxable" options={yesNo} />
           <SelectInput form={form} set={set} name="isMandatory" label="Mandatory" options={yesNo} />
+          {form.type === "earning" && form.code !== "BASIC" && (
+            <SelectInput
+              form={form} set={set} name="codeWages" label="Wages for PF under the Code"
+              options={[{ value: "", label: "By the Code (house rent, conveyance, bonus, overtime, commission are not)" }, { value: "true", label: "Counts as wages" }, { value: "false", label: "Not wages" }]}
+              hint="Used only when Payroll settings work PF out under the Code"
+            />
+          )}
           {component && <SelectInput form={form} set={set} name="isActive" label="Status" options={[{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }]} hint="Inactive components are left out of new salaries" />}
         </div>
         {warn && <div className="pr-alert pr-alert-warning text-sm">Payroll works out {warn === "PTAX" ? "professional tax" : warn} itself, from the codes {warn}. A deduction with this code is taken as well, so the person may pay twice. Use the code {warn} if it is the same thing.</div>}

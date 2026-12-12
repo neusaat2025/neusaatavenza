@@ -1,4 +1,4 @@
-import { HrPaymentDayRule, type HrPayrollSettings } from "@prisma/client";
+import { HrPaymentDayRule, HrPfWageBasis, type HrPayrollSettings } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../../../db.js";
 import type { AuthContext } from "../../../lib/access-control.js";
@@ -6,7 +6,7 @@ import { actsForCompany } from "../custom-roles.js";
 import { HrError } from "../employees.service.js";
 import { lockComponents } from "./ctc.service.js";
 import { activeRegimes } from "./tax.service.js";
-import { DEFAULT_STATUTORY_RULES, type PayrollCycle, type StatutoryRules } from "./payroll-calculation.js";
+import { DEFAULT_STATUTORY_RULES, NO_VARIABLE_PAYMENTS, PayrollCalculationError, calculatePayroll, type PayrollCycle, type StatutoryRules } from "./payroll-calculation.js";
 
 /** HRMS "payroll_cycle", "statutory_rules" and the payroll approver, with the HRMS limits. */
 
@@ -21,7 +21,7 @@ const cycle = z.object({
   paymentFixedDay: z.number().int().min(1).max(28),
   paymentOffsetDays: z.number().int().min(0).max(60),
 }).strict();
-const pf = z.object({ enabled: z.boolean(), employeeRate: rate, employerRate: rate, ceilingBasic: limit }).strict();
+const pf = z.object({ enabled: z.boolean(), employeeRate: rate, employerRate: rate, ceilingBasic: limit, wageBasis: z.nativeEnum(HrPfWageBasis).optional() }).strict();
 const esi = z.object({ enabled: z.boolean(), employeeRate: rate, employerRate: rate, grossThreshold: limit }).strict();
 export const SavePayrollSettings = z
   .object({ cycle, pf, esi, approverId: z.string().min(1).max(64).nullable(), emailPayslipPdf: z.boolean() })
@@ -32,13 +32,13 @@ export interface PaySettings { cycle: PayrollCycle; statutory: StatutoryRules; a
 
 const read = (s: HrPayrollSettings | null): PaySettings => !s ? {
   cycle: { enabled: false, cutoffDay: 25, paymentDayRule: "last_working_day", paymentFixedDay: 1, paymentOffsetDays: 5 },
-  statutory: structuredClone(DEFAULT_STATUTORY_RULES), approverId: null, emailPayslipPdf: false,
+  statutory: { ...structuredClone(DEFAULT_STATUTORY_RULES), pf: { ...DEFAULT_STATUTORY_RULES.pf, wageBasis: "basic" } }, approverId: null, emailPayslipPdf: false,
 } : {
   cycle: {
     enabled: s.customCycle, cutoffDay: s.cutoffDay, paymentDayRule: s.paymentDayRule, paymentFixedDay: s.paymentFixedDay, paymentOffsetDays: s.paymentOffsetDays,
   },
   statutory: {
-    pf: { enabled: s.pfEnabled, employeeRate: Number(s.pfEmployeeRate), employerRate: Number(s.pfEmployerRate), ceilingBasic: Number(s.pfCeilingBasic) },
+    pf: { enabled: s.pfEnabled, employeeRate: Number(s.pfEmployeeRate), employerRate: Number(s.pfEmployerRate), ceilingBasic: Number(s.pfCeilingBasic), wageBasis: s.pfWageBasis },
     esi: { enabled: s.esiEnabled, employeeRate: Number(s.esiEmployeeRate), employerRate: Number(s.esiEmployerRate), grossThreshold: Number(s.esiGrossThreshold) },
   },
   approverId: s.approverId,
@@ -91,7 +91,10 @@ export async function savePayrollSettings(actor: AuthContext, input: z.output<ty
         customCycle: input.cycle.enabled, cutoffDay: input.cycle.cutoffDay, paymentDayRule: input.cycle.paymentDayRule,
         paymentFixedDay: input.cycle.paymentFixedDay, paymentOffsetDays: input.cycle.paymentOffsetDays,
       }),
-      ...(input.pf && { pfEnabled: input.pf.enabled, pfEmployeeRate: input.pf.employeeRate, pfEmployerRate: input.pf.employerRate, pfCeilingBasic: input.pf.ceilingBasic }),
+      ...(input.pf && {
+        pfEnabled: input.pf.enabled, pfEmployeeRate: input.pf.employeeRate, pfEmployerRate: input.pf.employerRate, pfCeilingBasic: input.pf.ceilingBasic,
+        ...(input.pf.wageBasis && { pfWageBasis: input.pf.wageBasis }),
+      }),
       ...(input.esi && { esiEnabled: input.esi.enabled, esiEmployeeRate: input.esi.employeeRate, esiEmployerRate: input.esi.employerRate, esiGrossThreshold: input.esi.grossThreshold }),
       ...(input.approverId !== undefined && { approverId: input.approverId }),
       ...(input.emailPayslipPdf !== undefined && { emailPayslipPdf: input.emailPayslipPdf }),
@@ -107,4 +110,52 @@ export async function savePayrollSettings(actor: AuthContext, input: z.output<ty
     }
   });
   return getPayrollSettings(actor);
+}
+
+/**
+ * Each employee's PF for a full month on basic and on wages under the Code, so
+ * HR sees what a change of basis does before saving it. Worked out by payroll's
+ * own calculation, with the company's current rates and ceiling.
+ */
+export async function pfWagePreview(tenantId: string) {
+  const settings = await loadPaySettings(prisma, tenantId);
+  const rows = await prisma.hrEmployeeCtc.findMany({
+    where: { tenantId, effectiveTo: null, user: { accountStatus: "ACTIVE", employeeProfile: { status: { not: "terminated" }, employmentType: { not: "wage" } } } },
+    include: { component: { select: { code: true, name: true, type: true, codeWages: true } }, user: { select: { id: true, name: true, employeeProfile: { select: { employeeCode: true } } } } },
+    orderBy: [{ userId: "asc" }, { id: "asc" }], take: 20_000,
+  });
+  const people = new Map<string, { name: string; employeeCode: string | null; components: Parameters<typeof calculatePayroll>[0]["components"] }>();
+  for (const r of rows) {
+    const p = people.get(r.userId) ?? { name: r.user.name, employeeCode: r.user.employeeProfile?.employeeCode ?? null, components: [] };
+    p.components.push({ component_code: r.component.code, component_name: r.component.name, component_type: r.component.type, amount: r.amount.toFixed(2), code_wages: r.component.codeWages });
+    people.set(r.userId, p);
+  }
+  const pfOn = (components: Parameters<typeof calculatePayroll>[0]["components"], wageBasis: HrPfWageBasis, name: string) => {
+    const slip = calculatePayroll({
+      month: 1, year: 2026, employee: { name, code: "" }, components, cycle: null, attendance: null, holidays: 0, alwaysUseAttendance: false,
+      statutory: { ...settings.statutory, pf: { ...settings.statutory.pf, wageBasis } }, overtime: [], compOffDays: 0, variable: NO_VARIABLE_PAYMENTS,
+      tax: { declaration: null, regimes: null },
+    });
+    return { pf: slip.pf, employerPf: slip.employerPf };
+  };
+  type Pf = { pf: number; employerPf: number };
+  const out: Array<{ userId: string; name: string; employeeCode: string | null; basic: Pf; code: Pf; change: number }> = [];
+  // A salary payroll would refuse (say, deductions over the pay) is listed, not worked out.
+  const problems: Array<{ userId: string; name: string; employeeCode: string | null; message: string }> = [];
+  for (const [userId, p] of people) {
+    if (!p.components.some((c) => c.component_type === "earning" && Number(c.amount) > 0)) continue;
+    try {
+      const basic = pfOn(p.components, "basic", p.name), code = pfOn(p.components, "code", p.name);
+      out.push({ userId, name: p.name, employeeCode: p.employeeCode, basic, code, change: Math.round((code.pf - basic.pf) * 100) / 100 });
+    } catch (e) {
+      if (!(e instanceof PayrollCalculationError)) throw e;
+      problems.push({ userId, name: p.name, employeeCode: p.employeeCode, message: e.message });
+    }
+  }
+  out.sort((a, b) => (a.employeeCode ?? a.name).localeCompare(b.employeeCode ?? b.name));
+  const total = (k: "basic" | "code", f: "pf" | "employerPf") => Math.round(out.reduce((sum, r) => sum + r[k][f], 0) * 100) / 100;
+  return {
+    current: settings.statutory.pf.wageBasis ?? "basic", ceiling: settings.statutory.pf.ceilingBasic, rows: out, problems,
+    totals: { basic: { pf: total("basic", "pf"), employerPf: total("basic", "employerPf") }, code: { pf: total("code", "pf"), employerPf: total("code", "employerPf") } },
+  };
 }

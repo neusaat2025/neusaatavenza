@@ -169,7 +169,8 @@ describe.skipIf(!url)("Payroll (real database)", async () => {
   it("keeps the HRMS settings and limits, and only admins change them", async () => {
     expect(await ok(call("clerk", "GET", "/hr-payroll/settings"))).toEqual({
       cycle: { enabled: false, cutoffDay: 25, paymentDayRule: "last_working_day", paymentFixedDay: 1, paymentOffsetDays: 5 },
-      pf: { enabled: true, employeeRate: 12, employerRate: 12, ceilingBasic: 15000 }, esi: { enabled: true, employeeRate: 0.75, employerRate: 3.25, grossThreshold: 21000 },
+      pf: { enabled: true, employeeRate: 12, employerRate: 12, ceilingBasic: 15000, wageBasis: "basic" }, // HRMS: PF on basic, unless the company chooses the Code
+      esi: { enabled: true, employeeRate: 0.75, employerRate: 3.25, grossThreshold: 21000 },
       approver: null, canApprove: false,
       emailPayslipPdf: false, withoutBirthDate: [], // the PDF is emailed only if the company turns it on
       taxSetUp: false, // no financial year yet: payroll would use the built-in slabs, so the screen warns
@@ -546,5 +547,45 @@ describe.skipIf(!url)("Payroll (real database)", async () => {
     await prisma.hrPayroll.create({ data: { ...row, tenantId: gone.id, userId: user.id, allowances: {}, otherDeductions: {}, source: {} } });
     await prisma.tenant.delete({ where: { id: gone.id } });
     expect(await prisma.hrPayroll.count({ where: { tenantId: gone.id } })).toBe(0);
+  });
+
+  // Owner's decision 2026-12-12: PF under the Code on Social Security (s.2(88),
+  // the 50% rule) is each company's choice, after seeing what it does to each person.
+  it("lets a company choose PF on wages under the Code, after showing each person's PF", async () => {
+    await addPerson(s.t, "codewage", "employee");
+    await salary(s.t, "codewage", { BASIC: 10000, HRA: 2000, SPECIAL: 3000 });
+    const JULY = { month: 7, year: 2026 };
+    const pfOf = async () => {
+      const { payslip } = await ok(call("clerk", "POST", "/hr-payroll/generate", { userId: ids.codewage, ...JULY }));
+      return { pf: payslip.pf, employerPf: payslip.employerPf, esi: payslip.esi };
+    };
+    expect(await pfOf()).toEqual({ pf: 1200, employerPf: 1200, esi: 112.5 }); // basic only, as before; ESI never changes with the PF basis
+
+    // Anyone who can see payroll sees the change first; only this company's people.
+    const preview = await ok(call("viewer", "GET", "/hr-payroll/settings/pf-preview"));
+    expect(preview).toMatchObject({ current: "basic", ceiling: 15000 });
+    expect(preview.rows.find((r: { userId: string }) => r.userId === ids.codewage)).toMatchObject({
+      basic: { pf: 1200, employerPf: 1200 }, code: { pf: 1560, employerPf: 1560 }, change: 360, // Basic + Special are wages; HRA is not
+    });
+    expect(preview.rows.some((r: { userId: string }) => r.userId === ids.outsider)).toBe(false);
+    // A salary payroll would refuse is listed, and does not stop the rest.
+    expect(preview.problems).toEqual([expect.objectContaining({ userId: ids.broke, message: expect.stringMatching(/more than this month's pay/) })]);
+    expect(await code(call("emp", "GET", "/hr-payroll/settings/pf-preview"))).toMatch(/^403/);
+
+    const pf = (wageBasis?: string) => ({ enabled: true, employeeRate: 12, employerRate: 12, ceilingBasic: 15000, ...(wageBasis && { wageBasis }) });
+    expect(await code(call("clerk", "PUT", "/hr-payroll/settings", { pf: pf("code") }))).toBe("403 Forbidden");
+    expect(await code(call("admin", "PUT", "/hr-payroll/settings", { pf: pf("gross") }))).toBe("400 INVALID_INPUT");
+    expect((await ok(call("admin", "PUT", "/hr-payroll/settings", { pf: pf("code") }))).pf.wageBasis).toBe("code");
+    // Saving the rates without the basis keeps it.
+    expect((await ok(call("admin", "PUT", "/hr-payroll/settings", { pf: pf() }))).pf.wageBasis).toBe("code");
+    expect((await prisma.hrPayrollSettings.findUnique({ where: { tenantId: s.other } }))?.pfWageBasis ?? "basic").toBe("basic");
+    expect(await pfOf()).toEqual({ pf: 1560, employerPf: 1560, esi: 112.5 });
+
+    // HR marks Special as not wages: 5,000 excluded is under half of 15,000, so nothing is added back.
+    await prisma.hrCtcComponent.update({ where: { tenantId_code: { tenantId: s.t, code: "SPECIAL" } }, data: { codeWages: false } });
+    expect(await pfOf()).toEqual({ pf: 1200, employerPf: 1200, esi: 112.5 });
+
+    await ok(call("admin", "PUT", "/hr-payroll/settings", { pf: pf("basic") }));
+    expect(await pfOf()).toEqual({ pf: 1200, employerPf: 1200, esi: 112.5 });
   });
 });

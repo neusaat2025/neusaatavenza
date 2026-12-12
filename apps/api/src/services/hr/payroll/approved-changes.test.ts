@@ -162,3 +162,54 @@ describe("5. Professional Tax is the monthly slab amount, not reduced for unpaid
     expect(result.professionalTax).toBe(0);
   });
 });
+
+describe("PF wages under the Labour Code, a company's choice (2026-12-12)", () => {
+  const line = (code: string, amount: number, codeWages?: boolean | null) => ({
+    component_code: code, component_name: code, component_type: "earning", amount: amount.toFixed(2), ...(codeWages === undefined ? {} : { code_wages: codeWages }),
+  });
+  const rules = (wageBasis: "basic" | "code", ceilingBasic = 15000) => ({ ...DEFAULT_STATUTORY_RULES, pf: { ...DEFAULT_STATUTORY_RULES.pf, ceilingBasic, wageBasis } });
+  const month = presentExcept({});
+  const run = (components: ReturnType<typeof line>[], basis: "basic" | "code", ceiling?: number) =>
+    pay(month, { components, statutory: rules(basis, ceiling) });
+
+  it("keeps HRMS's PF on basic unless the company chooses the Labour Code", () => {
+    const salary = [line("BASIC", 10000), line("HRA", 4000), line("SPECIAL", 6000)];
+    expect(pay(month, { components: salary })).toMatchObject({ pf: 1200, employerPf: 1200 });
+    expect(run(salary, "basic")).toMatchObject({ pf: 1200, employerPf: 1200 });
+  });
+
+  it("counts everything but the excluded allowances as wages, up to the ceiling", () => {
+    // Basic and Special are wages (16,000), HRA is excluded; capped at 15,000.
+    expect(run([line("BASIC", 10000), line("HRA", 4000), line("SPECIAL", 6000)], "code")).toMatchObject({ pf: 1800, employerPf: 1800 });
+    expect(run([line("BASIC", 8000), line("HRA", 2000), line("SPECIAL", 2000)], "code")).toMatchObject({ pf: 1200 });
+    // A higher ceiling, as from September 2026, if the company sets it.
+    expect(run([line("BASIC", 20000), line("SPECIAL", 10000)], "code", 25000)).toMatchObject({ pf: 3000, employerPf: 3000 });
+  });
+
+  it("adds back what the exclusions have over half of the pay", () => {
+    // 20,000 in all; HRA and conveyance 15,000 are 5,000 over half, so wages are 5,000 + 5,000.
+    const salary = [line("BASIC", 5000), line("HRA", 10000), line("CONVEYANCE", 5000)];
+    expect(run(salary, "basic")).toMatchObject({ pf: 600 });
+    expect(run(salary, "code")).toMatchObject({ pf: 1200, employerPf: 1200 });
+  });
+
+  it("follows how HR marked a component", () => {
+    // Special marked as excluded: exclusions are exactly half, so nothing is added back.
+    expect(run([line("BASIC", 10000), line("HRA", 4000), line("SPECIAL", 6000, false)], "code")).toMatchObject({ pf: 1200 });
+    // HRA marked as wages.
+    expect(run([line("BASIC", 6000), line("HRA", 4000, true)], "code")).toMatchObject({ pf: 1200 });
+    // Basic is always wages.
+    expect(run([line("BASIC", 6000, false)], "code")).toMatchObject({ pf: 720 });
+  });
+
+  it("pays PF on the days paid, and leaves ESI as it was", () => {
+    const salary = [line("BASIC", 6000), line("HRA", 2400), line("SPECIAL", 3600)];
+    const half = presentExcept(Object.fromEntries([1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15].map((d) => [d, { status: "absent" as const }])));
+    const code = pay(half, { components: salary, statutory: rules("code") });
+    const basic = pay(half, { components: salary, statutory: rules("basic") });
+    expect(code.daysWorked).toBe(19);
+    expect(code.pf).toBe(Math.round((6000 + 3600) * 19 / 30 * 0.12 * 100) / 100);
+    expect(code.esi).toBe(basic.esi);
+    expect(code.employerEsi).toBe(basic.employerEsi);
+  });
+});

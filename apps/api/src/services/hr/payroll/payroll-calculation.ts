@@ -8,11 +8,15 @@
  *
  * The owner approved three changes (2026-12-01), each marked APPROVED CHANGE:
  * approved leave counts, other salary deductions are taken in full, and each
- * overtime claim uses its own rate. See approved-changes.test.ts.
+ * overtime claim uses its own rate. See approved-changes.test.ts. Since
+ * 2026-12-12 a company may also choose PF on wages under the Code on Social
+ * Security (the 50% rule) instead of basic.
  *
  * `payroll-golden.test.ts` compares this with answers saved from the real HRMS
  * code. See golden/README.md.
  */
+
+import { codeWages, codeWagesByDefault, countsAsCodeWages } from "./salary-structure.js";
 
 type Num = string | number | null | undefined;
 
@@ -205,9 +209,18 @@ export function calculateProfessionalTax(monthlyGross: number): number {
 
 /* ---------------------------------------------------------------- payslip */
 
-export interface SalaryComponent { component_code: string | null; component_name: string; component_type: string; amount: Num }
+export interface SalaryComponent {
+  component_code: string | null; component_name: string; component_type: string; amount: Num;
+  /** Counts as wages under the Code on Social Security. Null: decided by its code (codeWagesByDefault). */
+  code_wages?: boolean | null;
+}
 export interface StatutoryRules {
-  pf: { enabled: boolean; employeeRate: number; employerRate: number; ceilingBasic: number };
+  /**
+   * `wageBasis`: what PF is worked out on. "basic" (the default) is HRMS: basic
+   * only. "code" is the Code on Social Security, s.2(88): pay other than the
+   * excluded allowances, plus what those have over half of the pay.
+   */
+  pf: { enabled: boolean; employeeRate: number; employerRate: number; ceilingBasic: number; wageBasis?: "basic" | "code" };
   esi: { enabled: boolean; employeeRate: number; employerRate: number; grossThreshold: number };
 }
 /** The HRMS defaults. */
@@ -271,6 +284,9 @@ export function calculatePayroll(input: PayrollInput) {
   let ctcGross = 0;
   let ctcProfessionalTax: number | null = null;
   const otherDeductions: Record<string, number> = {};
+  /** For PF under the Code: HRA and the allowances that count as wages. */
+  let hraIsWages = false;
+  const wageAllowances = new Set<string>();
   if (input.components.length > 0) {
     for (const comp of input.components) {
       const amount = num(comp.amount) || 0;
@@ -283,16 +299,20 @@ export function calculatePayroll(input: PayrollInput) {
       }
       if (comp.component_type !== "earning") continue;
       if (code === "BASIC") basic = amount;
-      else if (code === "HRA") hra = amount;
-      else {
+      else if (code === "HRA") {
+        hra = amount;
+        hraIsWages = countsAsCodeWages(code, comp.code_wages);
+      } else {
         allowances[comp.component_name] = amount;
         totalAllowances += amount;
+        if (countsAsCodeWages(code, comp.code_wages)) wageAllowances.add(comp.component_name);
       }
     }
   } else {
     basic = num(input.fallbackSalary?.basic) || 0;
     hra = num(input.fallbackSalary?.hra) || 0;
     allowances = input.fallbackSalary?.allowances || {};
+    for (const key of Object.keys(allowances)) if (codeWagesByDefault(key)) wageAllowances.add(key);
     totalAllowances = Object.values(allowances).reduce<number>((sum, val) => sum + (num(val) || 0), 0);
   }
   ctcGross = basic + hra + totalAllowances;
@@ -349,7 +369,11 @@ export function calculatePayroll(input: PayrollInput) {
   // 6. Statutory deductions
   const pfRule = input.statutory.pf;
   const esiRule = input.statutory.esi;
-  const pfBase = Math.max(0, Math.min(proRatedBasic + variable.pf, pfRule.ceilingBasic));
+  // APPROVED CHANGE (2026-12-12): a company may choose PF on wages under the Code; HRMS took basic only.
+  const pfWages = pfRule.wageBasis === "code"
+    ? codeWages(round2(proRatedBasic + (hraIsWages ? proRatedHra : 0) + [...wageAllowances].reduce((sum, k) => sum + (proRatedAllowances[k] ?? 0), 0)), fixedGross)
+    : proRatedBasic;
+  const pfBase = Math.max(0, Math.min(pfWages + variable.pf, pfRule.ceilingBasic));
   const pf = pfRule.enabled ? round2(pfBase * (pfRule.employeeRate / 100)) : 0;
   const esiBase = Math.max(0, round2(fixedGross + variable.esi));
   const esi = esiRule.enabled && esiBase <= esiRule.grossThreshold ? round2(esiBase * (esiRule.employeeRate / 100)) : 0;

@@ -207,7 +207,7 @@ describe.skipIf(!url)("Salaries (real database)", async () => {
     const own = (await ok(call("admin", "GET", "/hr-ctc-components?active=true"))).items.map((i: { id: string }) => i.id);
     expect(read.catalogue.map((i: { id: string }) => i.id)).toEqual(own);
     expect(read.rules).toEqual({
-      pf: { enabled: true, employeeRate: 12, employerRate: 12, ceilingBasic: 15000 }, esi: { enabled: true, employeeRate: 0.75, employerRate: 3.25, grossThreshold: 21000 },
+      pf: { enabled: true, employeeRate: 12, employerRate: 12, ceilingBasic: 15000, wageBasis: "basic" }, esi: { enabled: true, employeeRate: 0.75, employerRate: 3.25, grossThreshold: 21000 },
     });
     // Without a date, it starts today in the company's time zone.
     expect((await ok(save("admin", "emp3", { BASIC: 9000 }))).effectiveFrom).toBe(await tenantToday(prisma, s.t));
@@ -294,5 +294,24 @@ describe.skipIf(!url)("Salaries (real database)", async () => {
     await prisma.tenant.delete({ where: { id: gone.id } });
     expect(await prisma.hrCtcComponent.count({ where: { tenantId: gone.id } })).toBe(0);
     expect(await prisma.hrEmployeeCtc.count({ where: { tenantId: gone.id } })).toBe(0);
+  });
+
+  // 2026-12-12: for PF under the Code, HR says which earnings count as wages.
+  it("shows which earnings count as wages under the Code, and lets HR mark them", async () => {
+    const list = async () => Object.fromEntries((await ok(call("admin", "GET", "/hr-ctc-components"))).items.map((i: { code: string; countsAsWages: boolean; codeWages: boolean | null }) => [i.code, [i.countsAsWages, i.codeWages]]));
+    // By the Code: house rent, conveyance and bonus are left out; Basic and other allowances count; deductions never.
+    expect(await list()).toMatchObject({ BASIC: [true, null], HRA: [false, null], CONVEYANCE: [false, null], SPECIAL: [true, null], BONUS: [false, null], PF: [false, null] });
+    const patch = (k: string, codeWages: unknown) => call("admin", "PATCH", `/hr-ctc-components/${c[k]}`, { codeWages });
+    await ok(patch("SPECIAL", false));
+    await ok(patch("HRA", true));
+    await ok(patch("BASIC", false));
+    expect(await code(patch("CONVEYANCE", "yes"))).toBe("400 INVALID_INPUT");
+    expect(await list()).toMatchObject({ BASIC: [true, false], HRA: [true, true], SPECIAL: [false, false] }); // Basic always counts
+    expect(await code(call("outsider", "PATCH", `/hr-ctc-components/${c.SPECIAL}`, { codeWages: true }))).toBe("404 NOT_FOUND");
+    // Payroll gets the marks with the salary.
+    const marks = Object.fromEntries((await salaryForPayroll(prisma, s.t, ids.emp!)).map((x) => [x.component_code, x.code_wages]));
+    expect(marks).toMatchObject({ BASIC: false, HRA: true, SPECIAL: false });
+    await ok(patch("SPECIAL", null));
+    expect((await list()).SPECIAL).toEqual([true, null]);
   });
 });

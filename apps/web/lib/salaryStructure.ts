@@ -10,7 +10,8 @@
  * The form works in whole rupees a year, and a month's amount is saved.
  */
 export interface StatutoryRules {
-  pf: { enabled: boolean; employeeRate: number; employerRate: number; ceilingBasic: number };
+  /** `wageBasis`: PF on basic (as in HRMS) or on wages under the Code on Social Security. */
+  pf: { enabled: boolean; employeeRate: number; employerRate: number; ceilingBasic: number; wageBasis?: "basic" | "code" };
   esi: { enabled: boolean; employeeRate: number; employerRate: number; grossThreshold: number };
 }
 
@@ -23,16 +24,45 @@ export interface StructureComponent {
   calculation_type: string;
   percentage_of: string | null;
   default_value: string | number | null;
+  /** Counts as wages for PF under the Code. Null or missing: decided by its code. */
+  code_wages?: boolean | null;
 }
 /** Yearly amounts by component id. */
 export type AnnualAmounts = Record<string, number>;
 
+/**
+ * Earnings the Code on Social Security, s.2(88), leaves out of wages: house rent,
+ * conveyance and travel, bonus, overtime and commission. Anything else counts,
+ * Basic always. HR can mark a component either way.
+ */
+const CODE_EXCLUDED = new Set(["HRA", "CONVEYANCE", "TRANSPORT", "BONUS", "OT", "OVERTIME", "COMMISSION"]);
+export const codeWagesByDefault = (code: string | null) => !CODE_EXCLUDED.has((code || "").toUpperCase());
+export const countsAsCodeWages = (code: string | null, marked: boolean | null | undefined) =>
+  (code || "").toUpperCase() === "BASIC" || (marked ?? codeWagesByDefault(code));
+
+/** Wages under the Code: the wage parts, plus what the excluded parts have over half of the total. */
+export function codeWages(wages: number, total: number) {
+  const excluded = total - wages;
+  return Math.round((excluded > total / 2 ? wages + (excluded - total / 2) : wages) * 100) / 100;
+}
+
+/** What PF is worked out on for a year: basic, or wages under the Code when the company chose them. */
+function pfWagesAnnual(components: StructureComponent[], amounts: AnnualAmounts, basicAnnual: number, rules: StatutoryRules): number {
+  if (rules.pf.wageBasis !== "code") return basicAnnual;
+  const earnings = components.filter((c) => c.type === "earning");
+  const total = earnings.reduce((sum, c) => sum + (amounts[c.id] || 0), 0);
+  const wages = earnings.filter((c) => countsAsCodeWages(c.code, c.code_wages)).reduce((sum, c) => sum + (amounts[c.id] || 0), 0);
+  return codeWages(wages, total);
+}
+
 /** A percentage component for a year. PF and ESI follow the statutory rules instead of their own percentage. */
-export function computePercentageAmount(comp: StructureComponent, basicAnnual: number, grossAnnual: number, rules: StatutoryRules): number {
+export function computePercentageAmount(
+  comp: StructureComponent, basicAnnual: number, grossAnnual: number, rules: StatutoryRules, pfWages: number = basicAnnual,
+): number {
   const code = (comp.code || "").toUpperCase();
   if (code === "PF" || code === "EMP_PF") {
     if (!rules.pf.enabled) return 0;
-    const monthlyBasic = basicAnnual / 12;
+    const monthlyBasic = pfWages / 12;
     const cappedMonthlyBasic = Math.min(monthlyBasic, Number(rules.pf.ceilingBasic) || 0);
     const rate = code === "PF" ? rules.pf.employeeRate : rules.pf.employerRate;
     return Math.round(cappedMonthlyBasic * (Number(rate) / 100) * 12);
@@ -78,10 +108,11 @@ export function buildInitialAmounts(
   const grossAnnual = grossOf(components, amounts);
 
   // 3. Everything else
+  const pfWages = pfWagesAnnual(components, amounts, basicAnnual, rules);
   for (const comp of components) {
     if (amounts[comp.id] != null) continue;
     amounts[comp.id] = comp.calculation_type === "percentage" && comp.percentage_of
-      ? computePercentageAmount(comp, basicAnnual, grossAnnual, rules)
+      ? computePercentageAmount(comp, basicAnnual, grossAnnual, rules, pfWages)
       : 0;
   }
   return amounts;
@@ -97,8 +128,9 @@ export function recalcPercentages(components: StructureComponent[], amounts: Ann
     if (comp.type === "earning" && isPercentage(comp)) updated[comp.id] = computePercentageAmount(comp, basicAnnual, 0, rules);
   }
   const grossAnnual = grossOf(components, updated);
+  const pfWages = pfWagesAnnual(components, updated, basicAnnual, rules);
   for (const comp of components) {
-    if (comp.type !== "earning" && isPercentage(comp)) updated[comp.id] = computePercentageAmount(comp, basicAnnual, grossAnnual, rules);
+    if (comp.type !== "earning" && isPercentage(comp)) updated[comp.id] = computePercentageAmount(comp, basicAnnual, grossAnnual, rules, pfWages);
   }
   return updated;
 }

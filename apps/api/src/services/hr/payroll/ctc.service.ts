@@ -5,7 +5,7 @@ import type { AuthContext } from "../../../lib/access-control.js";
 import { HrError } from "../employees.service.js";
 import { dayText, tenantToday, toDate } from "../leave.service.js";
 import type { SalaryComponent } from "./payroll-calculation.js";
-import { STANDARD_COMPONENTS, summarise } from "./salary-structure.js";
+import { STANDARD_COMPONENTS, countsAsCodeWages, summarise } from "./salary-structure.js";
 
 /**
  * Salary components and each person's salary, moved from HRMS `ctc`.
@@ -37,12 +37,18 @@ const details = {
   isTaxable: z.boolean(),
   isMandatory: z.boolean(),
   displayOrder: z.number().int().min(0).max(10_000),
+  /** For PF under the Code: true counts as wages, false is excluded, null decides by the code. */
+  codeWages: z.boolean().nullable(),
 };
 export const CreateComponent = z.object(details).partial().required({ name: true, code: true, type: true }).strict();
 export const UpdateComponent = z.object({ ...details, isActive: z.boolean() }).partial().strict();
 export const ComponentQuery = z.object({ active: z.enum(["true", "false"]).optional() });
 
-const presentComponent = ({ tenantId: _t, createdAt: _c, updatedAt: _u, ...c }: HrCtcComponent) => ({ ...c, defaultValue: Number(c.defaultValue) });
+const presentComponent = ({ tenantId: _t, createdAt: _c, updatedAt: _u, ...c }: HrCtcComponent) => ({
+  ...c, defaultValue: Number(c.defaultValue),
+  /** What PF under the Code does with it: HR's mark, or else the rule for its code. */
+  countsAsWages: c.type === "earning" && countsAsCodeWages(c.code, c.codeWages),
+});
 
 export async function listComponents(tenantId: string, onlyActive: boolean) {
   const rows = await prisma.hrCtcComponent.findMany({
@@ -148,7 +154,7 @@ export const SetEmployeeCtc = z
 
 const CURRENT = { effectiveTo: null } as const;
 const WITH_COMPONENT = {
-  component: { select: { code: true, name: true, type: true, calculationType: true, percentageOf: true, displayOrder: true } },
+  component: { select: { code: true, name: true, type: true, calculationType: true, percentageOf: true, displayOrder: true, codeWages: true } },
 } satisfies Prisma.HrEmployeeCtcInclude;
 
 const currentRows = (db: Db, tenantId: string, userId: string) =>
@@ -160,6 +166,7 @@ const currentRows = (db: Db, tenantId: string, userId: string) =>
 export async function salaryForPayroll(db: Db, tenantId: string, userId: string): Promise<SalaryComponent[]> {
   return (await currentRows(db, tenantId, userId)).map((r) => ({
     component_code: r.component.code, component_name: r.component.name, component_type: r.component.type, amount: r.amount.toFixed(2),
+    code_wages: r.component.codeWages,
   }));
 }
 

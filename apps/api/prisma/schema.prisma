@@ -5663,6 +5663,8 @@ model HrCtcComponent {
   isMandatory     Boolean          @default(false)
   displayOrder    Int              @default(0)
   isActive        Boolean          @default(true)
+  /// Counts as wages for PF under the Code on Social Security. Null: by its code (HRA, conveyance, bonus, overtime and commission do not).
+  codeWages       Boolean?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
@@ -5703,6 +5705,11 @@ enum HrPaymentDayRule {
   offset
 }
 
+enum HrPfWageBasis {
+  basic
+  code
+}
+
 /// HRMS "payroll_cycle", "statutory_rules" and the payroll approver. The
 /// working week is in HrLeaveSettings. No row means these defaults.
 model HrPayrollSettings {
@@ -5736,6 +5743,8 @@ model HrPayrollSettings {
   taxApproverId      String?
   /// Attach the payslip PDF to the employee's "paid" email, locked with employee ID + date of birth. Off unless the company turns it on.
   emailPayslipPdf    Boolean          @default(false)
+  /// What PF is worked out on: basic (as in HRMS) or wages under the Code on Social Security, with the 50% rule. The company's choice.
+  pfWageBasis        HrPfWageBasis    @default(basic)
   updatedById        String?
   updatedAt          DateTime         @updatedAt
 

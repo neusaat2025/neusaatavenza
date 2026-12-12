@@ -10,7 +10,7 @@
  */
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { BankCheck, BankSheet, bankSheet, checkBankDetails } from "../services/hr/payroll/bank-sheet.service.js";
-import { SavePayrollSettings, getPayrollSettings, savePayrollSettings } from "../services/hr/payroll/payroll-settings.service.js";
+import { SavePayrollSettings, getPayrollSettings, pfWagePreview, savePayrollSettings } from "../services/hr/payroll/payroll-settings.service.js";
 import {
   MyPayslipQuery, myPayslip, myPayslipPdf, myPayslips, payslipForHr, payslipPdfForHr,
 } from "../services/hr/payroll/payslips.service.js";
@@ -34,6 +34,8 @@ export const hrPayrollRoutes: FastifyPluginAsync = async (app) => {
   const read = { preHandler: guard("read") }, write = { preHandler: guard("write") };
 
   app.get("/settings", read, async (req) => getPayrollSettings(actorOf(req)));
+  // Each employee's PF on basic and under the Code, before the company changes its basis.
+  app.get("/settings/pf-preview", read, async (req) => pfWagePreview(tenantOf(req)));
   // Admins only: these choose who approves pay.
   app.put("/settings", { preHandler: [...guard("full"), requireAdmin] }, async (req) => {
     const input = parse(SavePayrollSettings, req.body);

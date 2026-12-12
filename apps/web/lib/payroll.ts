@@ -10,6 +10,10 @@ export interface SalaryComponent {
   id: string; name: string; code: string; type: ComponentType; calculationType: "fixed" | "percentage"; percentageOf: string | null;
   /** Rupees a month, or the percentage. */
   defaultValue: number; isTaxable: boolean; isMandatory: boolean; displayOrder: number; isActive: boolean;
+  /** For PF under the Code: HR's mark, or null to decide by the code. */
+  codeWages: boolean | null;
+  /** What PF under the Code does with it (always false for deductions and employer contributions). */
+  countsAsWages: boolean;
 }
 export interface SalaryTotals {
   totalEarnings: number; totalDeductions: number; employerContributions: number; netSalary: number; grossSalary: number; monthlyCtc: number; annualCtc: number;
@@ -76,6 +80,13 @@ export interface PayrollSettings extends StatutoryRules {
   /** False until the company has an active financial year with tax slabs; TDS then uses the built-in 2025-26 new regime. */
   taxSetUp: boolean;
 }
+/** Each person's PF for a full month on basic and under the Code. */
+export interface PfPreview {
+  current: "basic" | "code"; ceiling: number;
+  rows: Array<{ userId: string; name: string; employeeCode: string | null; basic: { pf: number; employerPf: number }; code: { pf: number; employerPf: number }; change: number }>;
+  problems: Array<{ userId: string; name: string; employeeCode: string | null; message: string }>;
+  totals: { basic: { pf: number; employerPf: number }; code: { pf: number; employerPf: number } };
+}
 export interface MyPayslipRow { id: string; month: number; year: number; netSalary: number; paymentDate: string; daysWorked: number; totalWorkingDays: number }
 export type BankInclude = "approved" | "paid" | "all";
 
@@ -96,6 +107,7 @@ export const salary = {
 export const payroll = {
   settings: () => api<PayrollSettings>("/hr-payroll/settings"),
   saveSettings: (body: object) => api<PayrollSettings>("/hr-payroll/settings", send("PUT", body)),
+  pfPreview: () => api<PfPreview>("/hr-payroll/settings/pf-preview"),
   list: (query: { month: number; year: number; status?: string; q?: string; page: number; pageSize: number }) => api<Paged<PayrollRow>>("/hr-payroll", { query }),
   summary: (month: number, year: number) => api<MonthTotals>("/hr-payroll/summary", { query: { month, year } }),
   check: (month: number, year: number, after?: string) => api<PayrollCheck>("/hr-payroll/check", { query: { month, year, after } }),

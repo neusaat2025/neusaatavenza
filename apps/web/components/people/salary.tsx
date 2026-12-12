@@ -85,7 +85,7 @@ function Figure({ label, value, hint }: { label: string; value: string; hint: st
 }
 
 const asStructure = (c: SalaryComponent): StructureComponent => ({
-  id: c.id, code: c.code, type: c.type, calculation_type: c.calculationType, percentage_of: c.percentageOf, default_value: c.defaultValue,
+  id: c.id, code: c.code, type: c.type, calculation_type: c.calculationType, percentage_of: c.percentageOf, default_value: c.defaultValue, code_wages: c.codeWages,
 });
 const isAuto = (c: SalaryComponent) => c.calculationType === "percentage" && !!c.percentageOf && c.code !== "BASIC";
 
@@ -129,7 +129,7 @@ function SalaryEditor({ current, onClose }: { current: EmployeeSalary; onClose: 
         <div className="pr-alert pr-alert-info text-xs">
           <div>
             <strong>PF and ESI rules in use:</strong>{" "}
-            PF {rules.pf.enabled ? `${rules.pf.employeeRate}% employee and ${rules.pf.employerRate}% employer, on basic up to ${rupees(rules.pf.ceilingBasic)} a month` : "off"}.{" "}
+            PF {rules.pf.enabled ? `${rules.pf.employeeRate}% employee and ${rules.pf.employerRate}% employer, on ${rules.pf.wageBasis === "code" ? "wages under the Code" : "basic"} up to ${rupees(rules.pf.ceilingBasic)} a month` : "off"}.{" "}
             ESI {rules.esi.enabled ? `${rules.esi.employeeRate}% employee and ${rules.esi.employerRate}% employer, only when monthly gross is ${rupees(rules.esi.grossThreshold)} or less` : "off"}.{" "}
             Change them in Payroll, Settings.
           </div>

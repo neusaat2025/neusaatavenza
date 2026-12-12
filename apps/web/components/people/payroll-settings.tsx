@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Field, FormError } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 import { errorText, hr } from "@/lib/hr";
-import { payroll, rupees, type PaymentDayRule, type PayrollSettings } from "@/lib/payroll";
+import { money, payroll, rupees, type PaymentDayRule, type PayrollSettings } from "@/lib/payroll";
 import { useAuthStore } from "@/stores/authStore";
 import { usePermStore } from "@/stores/permStore";
 
@@ -97,13 +97,33 @@ function SettingsForm({ saved }: { saved: PayrollSettings }) {
           <h2 className="text-base font-semibold">Provident Fund (PF)</h2>
           <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={form.pf.enabled} onChange={(e) => setPf({ enabled: e.target.checked })} /> Deduct PF</label>
           {form.pf.enabled && (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">PF is worked out on</legend>
+              <label className="flex items-start gap-3 text-sm">
+                <input type="radio" name="pfWageBasis" className="mt-1" checked={(form.pf.wageBasis ?? "basic") === "basic"} onChange={() => setPf({ wageBasis: "basic" })} />
+                <span>Basic salary <span style={muted}>(as before)</span></span>
+              </label>
+              <label className="flex items-start gap-3 text-sm">
+                <input type="radio" name="pfWageBasis" className="mt-1" checked={form.pf.wageBasis === "code"} onChange={() => setPf({ wageBasis: "code" })} />
+                <span>
+                  Wages under the Code on Social Security
+                  <span className="block text-xs" style={muted}>
+                    Everything except house rent, conveyance, bonus, overtime and commission (mark components under Salary components). If those are more than half of the pay, the extra counts as wages too. Check with your CA before choosing this.
+                  </span>
+                </span>
+              </label>
+            </fieldset>
+          )}
+          {form.pf.enabled && (
             <div className="grid gap-4 sm:grid-cols-3">
               {number("pfEmployee", "Employee rate (%)", form.pf.employeeRate, (n) => setPf({ employeeRate: n }), "Usually 12", { max: 100, step: "0.01" })}
               {number("pfEmployer", "Employer rate (%)", form.pf.employerRate, (n) => setPf({ employerRate: n }), "Usually 12", { max: 100, step: "0.01" })}
-              {number("pfCeiling", "Basic limit a month (₹)", form.pf.ceilingBasic, (n) => setPf({ ceilingBasic: n }), "PF is worked out on basic up to this. Usually 15,000", { step: "0.01" })}
+              {number("pfCeiling", form.pf.wageBasis === "code" ? "Wage limit a month (₹)" : "Basic limit a month (₹)", form.pf.ceilingBasic, (n) => setPf({ ceilingBasic: n }),
+                form.pf.wageBasis === "code" ? "PF is worked out on wages up to this. 15,000 before; reported as 25,000 from September 2026, so confirm with your CA" : "PF is worked out on basic up to this. Usually 15,000", { step: "0.01" })}
             </div>
           )}
           {form.pf.enabled && <p className="text-xs" style={muted}>Most a month: {rupees(Math.round(form.pf.ceilingBasic * form.pf.employeeRate / 100))} from the employee and {rupees(Math.round(form.pf.ceilingBasic * form.pf.employerRate / 100))} from the company.</p>}
+          {form.pf.enabled && form.pf.wageBasis !== (saved.pf.wageBasis ?? "basic") && <PfPreview to={form.pf.wageBasis ?? "basic"} />}
         </section>
 
         <section className="pr-panel space-y-4 p-5" aria-label="Employees' State Insurance">
@@ -167,5 +187,48 @@ function SettingsForm({ saved }: { saved: PayrollSettings }) {
       <FormError message={save.isError ? errorText(save.error) : null} />
       {canSave && <Button type="submit" loading={save.isPending} disabled={!dirty}>Save settings</Button>}
     </form>
+  );
+}
+
+/**
+ * What a change of PF basis does to each person, for a full month at the saved
+ * rates and limit, before anything is saved.
+ */
+function PfPreview({ to }: { to: "basic" | "code" }) {
+  const q = useQuery({ queryKey: ["payroll", "pf-preview"], queryFn: payroll.pfPreview });
+  if (q.isError) return <LoadError error={q.error} />;
+  if (!q.data) return <Loading />;
+  const preview = q.data;
+  const from = to === "code" ? "basic" : "code";
+  const changed = preview.rows.filter((r) => r[to].pf !== r[from].pf);
+  return (
+    <div className="pr-alert pr-alert-warning space-y-3 text-sm">
+      <p>
+        <strong>This changes PF for {changed.length} of {preview.rows.length} people.</strong>{" "}
+        For a full month at the saved rates and limit: employees pay {money(preview.totals[to].pf)} instead of {money(preview.totals[from].pf)},
+        and the company {money(preview.totals[to].employerPf)} instead of {money(preview.totals[from].employerPf)}.
+        It applies to payslips generated after you save. Approved and paid payslips never change; generated ones change when generated again.
+      </p>
+      {changed.length > 0 && (
+        <div className="max-h-72 overflow-auto">
+          <table className="w-full text-xs">
+            <thead><tr className="text-left"><th className="py-1 pr-3">Employee</th><th className="py-1 pr-3 text-right">PF now</th><th className="py-1 pr-3 text-right">PF after</th><th className="py-1 text-right">Company PF after</th></tr></thead>
+            <tbody>
+              {changed.map((r) => (
+                <tr key={r.userId}>
+                  <td className="py-1 pr-3">{r.name}{r.employeeCode ? ` (${r.employeeCode})` : ""}</td>
+                  <td className="py-1 pr-3 text-right tabular-nums">{money(r[from].pf)}</td>
+                  <td className="py-1 pr-3 text-right tabular-nums">{money(r[to].pf)}</td>
+                  <td className="py-1 text-right tabular-nums">{money(r[to].employerPf)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {preview.problems.length > 0 && (
+        <p>Not worked out, because payroll would refuse their salary: {preview.problems.map((p) => p.name).join(", ")}.</p>
+      )}
+    </div>
   );
 }

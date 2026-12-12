@@ -35,7 +35,7 @@ const TITLE: Record<Kind, string> = { pf: "PF register", esi: "ESI register", pt
 type Column = { key: string; header: string; type?: "money" | "days" | "text" };
 const COLUMNS: Record<Kind, Column[]> = {
   pf: [
-    { key: "basic", header: "Basic", type: "money" }, { key: "gross", header: "Gross salary", type: "money" },
+    { key: "pfWages", header: "PF wages", type: "money" }, { key: "gross", header: "Gross salary", type: "money" },
     { key: "daysWorked", header: "Days worked", type: "days" }, { key: "unpaidDays", header: "Unpaid days", type: "days" },
     { key: "employee", header: "Employee PF", type: "money" }, { key: "employer", header: "Employer PF", type: "money" }, { key: "total", header: "Total PF", type: "money" },
   ],
@@ -56,7 +56,7 @@ async function findPayslips(tenantId: string, q: { kind: Kind; month: number; ye
   return prisma.hrPayroll.findMany({
     where: { tenantId, month: q.month, year: q.year, status: { in: [...STATUSES[q.include]] }, ...amount },
     select: {
-      userId: true, status: true, basicSalary: true, grossSalary: true, otAmount: true, daysWorked: true, lossOfPayDays: true,
+      userId: true, status: true, basicSalary: true, pfWages: true, grossSalary: true, otAmount: true, daysWorked: true, lossOfPayDays: true,
       pf: true, employerPf: true, esi: true, employerEsi: true, professionalTax: true, tds: true,
       user: { select: { name: true, employeeProfile: { select: { employeeCode: true, uanNumber: true, esiNumber: true, panLast4: true, panEnc: true, state: true } } } },
     },
@@ -68,7 +68,8 @@ type Payslip = Awaited<ReturnType<typeof findPayslips>>[number];
 function values(kind: Kind, p: Payslip): Record<string, number | string | null> {
   const n = (d: { toString(): string }) => Number(d);
   switch (kind) {
-    case "pf": return { basic: n(p.basicSalary), gross: n(p.grossSalary), daysWorked: n(p.daysWorked), unpaidDays: n(p.lossOfPayDays), employee: n(p.pf), employer: n(p.employerPf), total: round2(n(p.pf) + n(p.employerPf)) };
+    // Payslips from before 2026-12-12 did not keep it: PF was then always on basic.
+    case "pf": return { pfWages: n(p.pfWages ?? p.basicSalary), gross: n(p.grossSalary), daysWorked: n(p.daysWorked), unpaidDays: n(p.lossOfPayDays), employee: n(p.pf), employer: n(p.employerPf), total: round2(n(p.pf) + n(p.employerPf)) };
     case "esi": return { gross: n(p.grossSalary), overtime: n(p.otAmount), daysWorked: n(p.daysWorked), employee: n(p.esi), employer: n(p.employerEsi), total: round2(n(p.esi) + n(p.employerEsi)) };
     case "pt": return { gross: n(p.grossSalary), state: p.user.employeeProfile?.state ?? null, employee: n(p.professionalTax) };
     case "tds": return { gross: n(p.grossSalary), overtime: n(p.otAmount), employee: n(p.tds) };

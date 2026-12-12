@@ -109,7 +109,8 @@ async function generateOne(actor: AuthContext, userId: string, company: Company,
     const { month: m, year: y, compOffDaysGranted, periodStart, periodEnd, paymentDate, ...amounts } = slip;
     const values = {
       ...amounts, compOffDays: compOffDaysGranted, periodStart: toDate(periodStart), periodEnd: toDate(periodEnd), paymentDate: toDate(paymentDate),
-      sourceHash: data.sourceHash, source: { workingDays, overtime: data.overtime }, status: "generated" as const, generatedById: sub, generatedAt: new Date(),
+      sourceHash: data.sourceHash, source: { workingDays, overtime: data.overtime, statutory: statutoryKey(settings.statutory) },
+      status: "generated" as const, generatedById: sub, generatedAt: new Date(),
       reviewedById: null, reviewedAt: null, approvedById: null, approvedAt: null, paidAt: null,
     };
     return tx.hrPayroll.upsert({ where: key, create: { tenantId, userId, month: m, year: y, ...values }, update: values });
@@ -204,8 +205,23 @@ const NEXT: Record<HrPayrollStatus, HrPayrollStatus[]> = {
 const LABEL: Record<HrPayrollStatus, string> = { generated: "generated", reviewed: "reviewed", processed: "approved", paid: "paid", cancelled: "cancelled" };
 const APPROVED: HrPayrollStatus[] = ["processed", "paid"];
 
+/** The PF and ESI settings a payslip was worked out with, in a fixed order so two can be compared. */
+function statutoryKey(r: PaySettings["statutory"]) {
+  const { pf, esi } = r;
+  return [pf.enabled, pf.employeeRate, pf.employerRate, pf.ceilingBasic, pf.wageBasis ?? "basic", esi.enabled, esi.employeeRate, esi.employerRate, esi.grossThreshold].join("|");
+}
+
 /** Attendance, leave, holidays and overtime are still what the payslip used. HRMS checked this for field staff only. */
 async function assertUnchanged(tx: Tx, tenantId: string, rows: HrPayroll[]) {
+  // The PF and ESI settings too (2026-12-12). Payslips made before then did not keep them.
+  const now = statutoryKey((await loadPaySettings(tx, tenantId)).statutory);
+  const stale = rows.filter((r) => { const kept = (r.source as { statutory?: string }).statutory; return kept !== undefined && kept !== now; });
+  if (stale.length) {
+    const names = new Map((await tx.user.findMany({ where: { tenantId, id: { in: stale.map((r) => r.userId) } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+    throw new HrError(409, "SETTINGS_CHANGED", `The PF or ESI settings changed after ${stale.length === 1 ? "this payslip was" : "these payslips were"} generated. Generate ${stale.length === 1 ? "it" : "them"} again.`, {
+      payslips: stale.map((r) => ({ id: r.id, name: names.get(r.userId) ?? "" })),
+    });
+  }
   const people = new Map(
     (await tx.employeeProfile.findMany({ where: { tenantId, userId: { in: rows.map((r) => r.userId) } }, select: PAY_PERSON })).map((p) => [p.userId, p]),
   );
@@ -320,6 +336,7 @@ async function present(tenantId: string, rows: Row[]) {
       department: r.user.employeeProfile?.department?.name ?? null, designation: r.user.designation,
     },
     ...(Object.fromEntries(MONEY.map((k) => [k, Number(r[k])])) as Record<(typeof MONEY)[number], number>),
+    pfWages: r.pfWages === null ? null : Number(r.pfWages),
     allowances: r.allowances as Record<string, number>, otherDeductions: r.otherDeductions as Record<string, number>,
     totalWorkingDays: r.totalWorkingDays, periodStart: dayText(r.periodStart), periodEnd: dayText(r.periodEnd), paymentDate: dayText(r.paymentDate), notes: r.notes,
     generated: by(r.generatedById, r.generatedAt), reviewed: by(r.reviewedById, r.reviewedAt), approved: by(r.approvedById, r.approvedAt), paidAt: r.paidAt,

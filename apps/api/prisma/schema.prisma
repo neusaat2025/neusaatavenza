@@ -5780,6 +5780,8 @@ model HrPayroll {
   professionalTax  Decimal         @db.Decimal(14, 2)
   employerPf       Decimal         @db.Decimal(14, 2)
   employerEsi      Decimal         @db.Decimal(14, 2)
+  /// The wage PF was worked out on, after the limit. Empty on payslips made before 2026-12-12.
+  pfWages          Decimal?        @db.Decimal(14, 2)
   /// The full month's gross, before unpaid days.
   ctcGross         Decimal         @db.Decimal(14, 2)
   otherDeductions  Json

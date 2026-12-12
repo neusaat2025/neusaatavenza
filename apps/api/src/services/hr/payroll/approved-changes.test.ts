@@ -202,6 +202,13 @@ describe("PF wages under the Labour Code, a company's choice (2026-12-12)", () =
     expect(run([line("BASIC", 6000, false)], "code")).toMatchObject({ pf: 720 });
   });
 
+  it("saves the wage PF was worked out on, for the PF register", () => {
+    expect(run([line("BASIC", 20000), line("HRA", 4000)], "basic").pfWages).toBe(15000); // capped
+    expect(run([line("BASIC", 8000), line("HRA", 2000), line("SPECIAL", 2000)], "basic").pfWages).toBe(8000);
+    expect(run([line("BASIC", 8000), line("HRA", 2000), line("SPECIAL", 2000)], "code").pfWages).toBe(10000);
+    expect(pay(month, { components: [line("BASIC", 8000)], statutory: { ...DEFAULT_STATUTORY_RULES, pf: { ...DEFAULT_STATUTORY_RULES.pf, enabled: false } } }).pfWages).toBe(0);
+  });
+
   it("pays PF on the days paid, and leaves ESI as it was", () => {
     const salary = [line("BASIC", 6000), line("HRA", 2400), line("SPECIAL", 3600)];
     const half = presentExcept(Object.fromEntries([1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15].map((d) => [d, { status: "absent" as const }])));

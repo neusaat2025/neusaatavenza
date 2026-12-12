@@ -426,6 +426,8 @@ export function calculatePayroll(input: PayrollInput) {
     month, year,
     basicSalary: proRatedBasic, hra: proRatedHra, allowances: proRatedAllowances, grossSalary,
     pf, esi, tds, professionalTax, employerPf, employerEsi, ctcGross: round2(ctcGross),
+    /** The wage PF was worked out on, after the limit (2026-12-12, for the PF register). */
+    pfWages: pfRule.enabled ? round2(pfBase) : 0,
     otherDeductions, totalDeductions: round2(totalDeductions + otherTotal), netSalary: finalNet,
     totalWorkingDays, daysWorked: payableDays, lossOfPayDays,
     otAmount, compOffDaysGranted: input.compOffDays,

@@ -101,6 +101,7 @@ describe.skipIf(!url)("Statutory registers (real database)", async () => {
       const planId = (await prisma.plan.findUniqueOrThrow({ where: { key: planKey } })).id;
       s[key] = (await prisma.tenant.create({ data: { name: key, slug: `stat-${key}-${stamp}`, planId } })).id;
     }
+    await addPerson(s.t, "owner", "super_admin");
     await addPerson(s.t, "admin", "admin");
     await addPerson(s.t, "mgr", "manager");
     await addPerson(s.t, "viewer", "employee");
@@ -130,9 +131,9 @@ describe.skipIf(!url)("Statutory registers (real database)", async () => {
     expect(await code(register("badmin", "kind=pf&month=11&year=2026"))).toBe("403 FEATURE_NOT_ENABLED");
     for (const who of ["mgr", "anil"]) expect(await code(register(who, "kind=pf&month=11&year=2026")), who).toBe("403 Forbidden");
     // Giving the manager role the module in the role settings is not enough: it is company-wide HR work.
-    await ok(call("admin", "PUT", "/rbac/matrix", { permissions: [{ module: "hr_statutory", role: "manager", access: "full" }] }));
+    await ok(call("owner", "PUT", "/rbac/matrix", { permissions: [{ module: "hr_statutory", role: "manager", access: "full" }] }));
     expect(await code(register("mgr", "kind=pf&month=11&year=2026"))).toBe("403 Forbidden");
-    await ok(call("admin", "PUT", "/rbac/matrix", { permissions: [{ module: "hr_statutory", role: "manager", access: "none" }] }));
+    await ok(call("owner", "PUT", "/rbac/matrix", { permissions: [{ module: "hr_statutory", role: "manager", access: "none" }] }));
     await ok(register("viewer", "kind=pf&month=11&year=2026"));
     expect(await code(register("viewer", "kind=gratuity&month=11&year=2026"))).toBe("400 INVALID_INPUT");
   });
@@ -140,8 +141,8 @@ describe.skipIf(!url)("Statutory registers (real database)", async () => {
   it("lists the saved amounts of approved and paid payslips only, with totals", async () => {
     const pf = await ok(register("viewer", "kind=pf&month=11&year=2026"));
     expect(pf.rows.map((r: { name: string }) => r.name)).toEqual(["anil Person", "bina Person"]);
-    expect(pf.rows[0]).toMatchObject({ number: "100200300400", payslip: "paid", basic: 15000, gross: 20000, daysWorked: 29, unpaidDays: 1, employee: 1800, employer: 1800, total: 3600 });
-    expect(pf.totals).toEqual({ basic: 27000, gross: 36000, daysWorked: 59, unpaidDays: 1, employee: 3240, employer: 3240, total: 6480 });
+    expect(pf.rows[0]).toMatchObject({ number: "100200300400", payslip: "paid", pfWages: 15000, gross: 20000, daysWorked: 29, unpaidDays: 1, employee: 1800, employer: 1800, total: 3600 });
+    expect(pf.totals).toEqual({ pfWages: 27000, gross: 36000, daysWorked: 59, unpaidDays: 1, employee: 3240, employer: 3240, total: 6480 });
     // Deducted, but no UAN on the record.
     expect(pf.missingNumber.map((m: { name: string }) => m.name)).toEqual(["bina Person"]);
 
@@ -177,7 +178,7 @@ describe.skipIf(!url)("Statutory registers (real database)", async () => {
     const csv = await call("admin", "POST", "/hr-statutory/registers/download", { kind: "pf", month: 11, year: 2026, format: "csv" });
     expect(csv.statusCode, csv.body).toBe(200);
     const lines = csv.body.trim().split(/\r?\n/);
-    expect(lines[0]).toBe("S.No,Employee ID,Name,UAN,Basic,Gross salary,Days worked,Unpaid days,Employee PF,Employer PF,Total PF");
+    expect(lines[0]).toBe("S.No,Employee ID,Name,UAN,PF wages,Gross salary,Days worked,Unpaid days,Employee PF,Employer PF,Total PF");
     expect(lines.at(-1)).toBe(",,TOTAL,,27000,36000,59,1,3240,3240,6480");
     expect(lines[1]).toContain("100200300400");
 

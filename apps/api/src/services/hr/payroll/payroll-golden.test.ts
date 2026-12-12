@@ -15,7 +15,7 @@ import { buildInitialAmounts, recalcPercentages, summarise, toMonthly } from "./
  * Approved leave and overtime rates need data HRMS never used, so they are
  * tested in approved-changes.test.ts.
  */
-type Answer = Payslip | { error: string };
+type Answer = Omit<Payslip, "pfWages"> | { error: string };
 const answers = JSON.parse(readFileSync(new URL("./golden/answers.json", import.meta.url), "utf8")) as {
   source: Record<string, string>; payslips: Answer[]; structures: unknown[];
 };
@@ -24,7 +24,9 @@ const paid = answers.payslips.map((a, i) => ({ a, c: payrollCase(i) })).filter((
 function calculate(index: number): Answer {
   try {
     const { overtime, ...c } = payrollCase(index);
-    return calculatePayroll({ ...c, overtime: [{ hours: overtime.totalOtHours, rate: overtime.otRate }] });
+    // pfWages (2026-12-12) is a figure HRMS did not save; the PF worked out from it is compared as before.
+    const { pfWages: _w, ...slip } = calculatePayroll({ ...c, overtime: [{ hours: overtime.totalOtHours, rate: overtime.otRate }] });
+    return slip;
   } catch (e) {
     if (e instanceof PayrollCalculationError) return { error: e.message };
     throw e;

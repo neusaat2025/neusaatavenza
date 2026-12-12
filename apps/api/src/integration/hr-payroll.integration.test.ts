@@ -587,5 +587,23 @@ describe.skipIf(!url)("Payroll (real database)", async () => {
 
     await ok(call("admin", "PUT", "/hr-payroll/settings", { pf: pf("basic") }));
     expect(await pfOf()).toEqual({ pf: 1200, employerPf: 1200, esi: 112.5 });
+
+    // A payslip made before the PF or ESI settings changed cannot be approved until it is made again.
+    const { payslip } = await ok(call("clerk", "POST", "/hr-payroll/generate", { userId: ids.codewage, ...JULY }));
+    expect(payslip.pfWages).toBe(10000);
+    await ok(call("clerk", "PATCH", `/hr-payroll/${payslip.id}/status`, { status: "reviewed" }));
+    await ok(call("admin", "PUT", "/hr-payroll/settings", { pf: pf("code") }));
+    expect(await code(call("approver", "PATCH", `/hr-payroll/${payslip.id}/status`, { status: "processed" }))).toBe("409 SETTINGS_CHANGED");
+    const again = (await ok(call("clerk", "POST", "/hr-payroll/generate", { userId: ids.codewage, ...JULY }))).payslip;
+    expect(again).toMatchObject({ pf: 1200, pfWages: 10000 }); // Special is still marked as not wages
+    await ok(call("clerk", "PATCH", `/hr-payroll/${again.id}/status`, { status: "reviewed" }));
+    await ok(call("approver", "PATCH", `/hr-payroll/${again.id}/status`, { status: "processed" }));
+    // The PF register shows the wage PF was worked out on.
+    const { statutoryRegister } = await import("../services/hr/payroll/statutory-registers.service.js");
+    const register = await statutoryRegister(s.t, { kind: "pf", month: 7, year: 2026, include: "all" });
+    expect(register.columns[0]).toMatchObject({ key: "pfWages", header: "PF wages" });
+    expect(register.rows.find((r) => r.userId === ids.codewage)).toMatchObject({ pfWages: 10000, employee: 1200, employer: 1200 });
+    await ok(call("approver", "PATCH", `/hr-payroll/${again.id}/status`, { status: "generated" }));
+    await ok(call("admin", "PUT", "/hr-payroll/settings", { pf: pf("basic") }));
   });
 });

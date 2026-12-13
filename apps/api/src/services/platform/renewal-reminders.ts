@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client";
 import { prisma } from "../../db.js";
 import { EmailService } from "../email.service.js";
 import { appendNotification } from "../../routes/notifications.js";
@@ -58,13 +57,12 @@ async function remind(
   company: { id: string; name: string; slug: string; billingContact: string | null; plan: { name: string } | null },
   validUntil: Date, stage: ReminderStage, left: number, now: Date, send: Send,
 ): Promise<SentReminder | null> {
-  let noticeId: string;
-  try {
-    noticeId = (await prisma.tenantRenewalNotice.create({ data: { tenantId: company.id, validUntil, stage }, select: { id: true } })).id;
-  } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return null; // already sent
-    throw err;
-  }
+  // A repeat is the normal case on every run after the first, so it is skipped rather than
+  // raised: a failed insert would show up in the logs as a database error each time.
+  const claimed = await prisma.tenantRenewalNotice.createMany({ data: [{ tenantId: company.id, validUntil, stage }], skipDuplicates: true });
+  if (!claimed.count) return null; // already sent
+  const noticeId = (await prisma.tenantRenewalNotice.findUniqueOrThrow({
+    where: { tenantId_validUntil_stage: { tenantId: company.id, validUntil, stage } }, select: { id: true } })).id;
 
   const audience = STAGE_AUDIENCE[stage];
   const lapsed = left < 0;

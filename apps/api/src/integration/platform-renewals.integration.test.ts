@@ -117,7 +117,17 @@ describe.skipIf(!url)("plan renewals (real database)", async () => {
 
   it("never sends the same stage twice, and starts again after a renewal", async () => {
     const before = mails.length;
-    expect((await sendRenewalReminders(now, send)).filter((r) => r.slug.endsWith(stamp))).toHaveLength(0);
+    // A repeat is expected every run, so it must not show up in the logs as a database error.
+    const { vi } = await import("vitest");
+    const logged: string[] = [];
+    const spies = [vi.spyOn(console, "error").mockImplementation((...a) => { logged.push(a.join(" ")); }),
+      vi.spyOn(console, "log").mockImplementation((...a) => { logged.push(a.join(" ")); }), // where Prisma prints prisma:error
+      vi.spyOn(process.stderr, "write").mockImplementation((c: any) => { logged.push(String(c)); return true; }),
+      vi.spyOn(process.stdout, "write").mockImplementation((c: any) => { logged.push(String(c)); return true; })];
+    try {
+      expect((await sendRenewalReminders(now, send)).filter((r) => r.slug.endsWith(stamp))).toHaveLength(0);
+    } finally { spies.forEach((s) => s.mockRestore()); }
+    expect(logged.join(" ")).not.toMatch(/prisma:error|Unique constraint/);
     expect(mails.length).toBe(before);
 
     // Two days later "week" has 5 days left: still stage "7", which was already sent.

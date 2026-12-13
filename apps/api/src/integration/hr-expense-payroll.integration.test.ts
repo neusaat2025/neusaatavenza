@@ -36,7 +36,7 @@ describe.skipIf(!url)("Expenses in payroll (real database)", async () => {
   const { createComponent, setEmployeeCtc } = await import("../services/hr/payroll/ctc.service.js");
   const { paymentStatusFor, loadExpensePayState } = await import("../services/hr/payroll/expense-payroll.service.js");
   const { tenantToday } = await import("../services/hr/leave.service.js");
-  const { employeeClaimPeriods, createTravelClaim, saveTravelClaim } = await import("../services/payroll/travel-claims.js");
+  const { employeeClaimPeriods, createTravelClaim, saveTravelClaim, travelClaimAvailability } = await import("../services/payroll/travel-claims.js");
   const { quoteEmployeeClaim, decideTravelClaim } = await import("../services/payroll/travel-claim-decisions.js");
   const { randomUUID } = await import("node:crypto");
 
@@ -228,6 +228,13 @@ describe.skipIf(!url)("Expenses in payroll (real database)", async () => {
   it("prices a period travel claim from verified km at the grade rate, and pays it in the next open payslip", async () => {
     // Set up: travel claims on, a final approver, a grade with a rate, km and daily allowance mapped and confirmed.
     await prisma.tenant.update({ where: { id: s.t }, data: { settings: { travelClaims: { enabled: true, finalApproverId: ids.owner, version: 1 } } } });
+    // The web and mobile apps show travel claims from this answer. Built-in payroll needs no server-wide flag.
+    const flag = process.env.TRAVEL_CLAIMS_ENABLED;
+    process.env.TRAVEL_CLAIMS_ENABLED = "false";
+    try {
+      expect(await travelClaimAvailability(s.t)).toEqual({ enabled: true });
+      expect(await travelClaimAvailability(s.other)).toEqual({ enabled: false });
+    } finally { if (flag === undefined) delete process.env.TRAVEL_CLAIMS_ENABLED; else process.env.TRAVEL_CLAIMS_ENABLED = flag; }
     const grade = await prisma.hrGrade.create({ data: { tenantId: s.t, name: "Field", level: 1 } });
     await prisma.employeeProfile.update({ where: { userId: ids.emp! }, data: { gradeId: grade.id } });
     const from = `${MONTH.year - (MONTH.month <= 3 ? 1 : 0)}-${String(((MONTH.month + 8) % 12) + 1).padStart(2, "0")}-01`;

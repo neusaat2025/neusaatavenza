@@ -3,16 +3,12 @@ import {z} from 'zod';
 import {prisma} from '../db.js';
 import {requireTravelClaims,employeeClaimPeriods,createTravelClaim,saveTravelClaim,employeeTravelClaim} from '../services/payroll/travel-claims.js';
 import {claimVisibility,readTravelClaim,quoteEmployeeClaim,decideTravelClaim,startTravelClaimCorrection,reassignTravelClaim} from '../services/payroll/travel-claim-decisions.js';
-import {requireTravelClaimOrganization} from '../services/payroll/travel-claims.js';
+import {requireTravelClaimOrganization,travelClaimAvailability} from '../services/payroll/travel-claims.js';
 import {getTravelClaimSettings,saveTravelClaimSettings,listTravelClaimApprovers} from '../services/payroll/travel-claim-settings.js';
 import {permissionForUser,accessAtLeast} from './rbac.js';
 import {claimReportFilter,claimReportWhere,exportTravelClaims} from '../services/payroll/travel-claim-report.js';
 export const travelClaimRoutes:FastifyPluginAsync=async app=>{
- app.get('/availability',{preHandler:app.authenticate},async req=>{
-  if(process.env.TRAVEL_CLAIMS_ENABLED!=='true')return {enabled:false};
-  const tenant=await prisma.tenant.findUnique({where:{id:req.user.tenantId},select:{settings:true}});
-  return {enabled:(tenant?.settings as any)?.travelClaims?.enabled===true};
- });
+ app.get('/availability',{preHandler:app.authenticate},req=>travelClaimAvailability(req.user.tenantId));
  app.get('/settings',{preHandler:app.requirePermission('integrations','full')},req=>getTravelClaimSettings(req.user));
  app.get('/settings/approvers',{preHandler:app.requirePermission('integrations','full')},req=>listTravelClaimApprovers(req.user,z.object({search:z.string().max(100).default('')}).parse(req.query).search));
  app.put('/settings',{preHandler:app.requirePermission('integrations','full')},req=>saveTravelClaimSettings(req.user,req.body));

@@ -14,6 +14,13 @@ const fail=(message:string,statusCode=409)=>Object.assign(new Error(message),{st
  * built-in payroll (Enterprise, no HRMS connected), the company's own setting
  * and an active HR employee record do (travel-claim-builtin.ts).
  */
+/** What the web and mobile apps ask before showing travel claims: the company's setting, plus either
+ * the server-wide flag (claims priced by an external HRMS) or the built-in payroll. */
+export async function travelClaimAvailability(tenantId:string) {
+ if(process.env.TRAVEL_CLAIMS_ENABLED!=='true'&&!await builtInPayActive(prisma,tenantId))return {enabled:false};
+ const tenant=await prisma.tenant.findUnique({where:{id:tenantId},select:{settings:true}});
+ return {enabled:(tenant?.settings as any)?.travelClaims?.enabled===true};
+}
 export async function requireTravelClaimOrganization(actor:AuthContext) {
  const builtin=await builtInPayActive(prisma,actor.tenantId);
  if(!builtin&&process.env.TRAVEL_CLAIMS_ENABLED!=='true')throw fail('Travel claims are not enabled',404);

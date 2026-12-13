@@ -46,6 +46,6 @@ export async function saveTravelClaimSettings(actor:AuthContext,body:unknown) {
     const saved={...input,version:before.version+1};
     await tx.tenant.update({where:{id:actor.tenantId},data:{settings:json({...existing,travelClaims:saved})}});
     await tx.auditLog.create({data:{tenantId:actor.tenantId,userId:actor.sub,action:'travel_claim_settings.updated',entityType:'tenant',entityId:actor.tenantId,diff:json({before,after:saved,reason})}});
-    return {settings:saved,serverEnabled:process.env.TRAVEL_CLAIMS_ENABLED==='true'};
+    return {settings:saved,serverEnabled:process.env.TRAVEL_CLAIMS_ENABLED==='true'||await builtInPayActive(tx,actor.tenantId)};
   });
 }

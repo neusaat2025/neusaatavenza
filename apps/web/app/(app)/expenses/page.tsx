@@ -538,6 +538,7 @@ export default function ExpensesPage() {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
                       <Badge tone={statusMap[row.status].tone}>{row.status==='rejected'&&row.approvalHistory?.at(-1)?.action==='information_requested'?'More information needed':statusMap[row.status].label}</Badge>
+                      {row.payment&&<div className="mt-1 text-xs" style={{color:row.payment.state==='held'?'var(--pr-warning-600)':'var(--pr-text-secondary)'}}>{row.payment.label}</div>}
                       {isOwnPending && !canApprove && <Pencil size={12} style={{ color: "var(--pr-text-muted)" }} />}
                     </div>
                   </td>
@@ -724,6 +725,7 @@ function ExpenseDrawer({
           <Detail label="Status" value={<Badge tone={statusMap[expense.status].tone}>{expense.status==='rejected'&&expense.approvalHistory?.at(-1)?.action==='information_requested'?'More information needed':statusMap[expense.status].label}</Badge>} />
           {expense.status==='rejected'&&expense.approvalHistory?.at(-1)?.action==='information_requested'&&<p className="col-span-2 rounded-lg border p-3" role="status">More information requested: {expense.approverComment}. Update the claim and resubmit. Approval restarts from the reporting manager.</p>}
           {expense.approvalRoute&&<div className="col-span-2 rounded-lg border p-3 space-y-2"><strong>Approval sequence</strong>{expense.approvalRoute.stages.map((step,i)=><p key={step.stage}>{step.stage}: {step.name}: {i<(expense.approvalStage??0)?'Completed':i===(expense.approvalStage??0)&&isPending?'Awaiting review':'Upcoming'}</p>)}{expense.approvalHistory?.map((h,i)=><p className="text-xs" key={i}>Revision {h.revision}: {h.action} {h.stages.join(', ')} - {new Date(h.at).toLocaleString()} {h.comment}</p>)}</div>}
+          {expense.payment&&<Detail label="Payment" value={<span style={{color:expense.payment.state==='held'?'var(--pr-warning-600)':undefined}}>{expense.payment.label}</span>} />}
           {expense.payrollStatus&&<div className="col-span-2 rounded-lg border p-3"><strong>HRMS delivery / payment</strong><p>{expense.payrollStatus.status} {expense.payrollStatus.lastErrorCode?.replaceAll('_',' ')}</p>{expense.payrollStatus.financialState!=null&&<pre className="text-xs whitespace-pre-wrap">{JSON.stringify(expense.payrollStatus.financialState,null,2)}</pre>}</div>}
           <Detail label="Category" value={expense.category} />
           <Detail label="Amount" value={<span className="tabular-nums font-semibold">{formatINR(expense.amount)}</span>} />

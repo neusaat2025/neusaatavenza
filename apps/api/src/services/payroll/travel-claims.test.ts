@@ -1,6 +1,8 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
 const db=vi.hoisted(()=>({tenant:{findUnique:vi.fn()},user:{findFirst:vi.fn()},hrmsIntegration:{findUnique:vi.fn()},hrmsPayrollEnrollment:{findMany:vi.fn()},travelClaim:{findFirst:vi.fn(),findUnique:vi.fn(),create:vi.fn(),update:vi.fn()},travelClaimEvent:{findUnique:vi.fn(),create:vi.fn()},$queryRaw:vi.fn(),$executeRaw:vi.fn(),$transaction:vi.fn()}));
 vi.mock('../../db.js',()=>({prisma:db}));
+// These claims go through an external HRMS: not a company on the built-in payroll.
+vi.mock('../entitlements/entitlements.service.js',async(original)=>({...(await original<object>()),isFeatureEnabled:vi.fn().mockResolvedValue(false)}));
 vi.mock('./travel-claim-periods.js',async importOriginal=>({...await importOriginal<typeof import('./travel-claim-periods.js')>(),fetchTravelClaimPeriods:vi.fn()}));
 import {fetchTravelClaimPeriods} from './travel-claim-periods.js';
 import {createTravelClaim,saveTravelClaim} from './travel-claims.js';

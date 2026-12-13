@@ -195,3 +195,42 @@ Payroll never applied the Code on Social Security's 50% rule: PF was 12% of basi
 - **Waiting on the CA:** whether the EPF Scheme 2026 (reported 29 June 2026) applies, whether the 25,000 ceiling is mandatory, and how ESI is worked out under the Code.
 - **Follow-up the same day:** each payslip keeps the PF and ESI settings it was made with (`source.statutory`); reviewing or approving it after they changed gives `409 SETTINGS_CHANGED` (generate again). Payslips made earlier have none and are not checked. Each payslip saves `pfWages` (migration `20261212130000_payroll_pf_wages`), and the PF register's first column is now "PF wages" (older payslips show basic up to the company's PF limit, which was then the PF wage). The HRMS cases leave out only this new field.
 - **Known limits, for the CA:** the employer PF is not split into pension (EPS) and PF, so there is still no ECR file; the 50% test looks at the month's fixed pay and leaves out overtime and one-off payments.
+
+## Travel, daily allowance and expenses paid through the built-in payroll (2026-12-12)
+
+The owner asked how approved travel, km and expenses reach payroll. On built-in payroll (Enterprise, `hrms.payroll`) they never did. Plan approved the same day, with HRMS's Avenza integration as the model.
+- **Settings:** People → Travel & Expense Pay (`/people/expense-payroll`).
+  - Payout is "In the payslip" or "Separately". The default is Separately, so nothing changes until HR picks.
+  - Inclusion offset in days.
+  - Km rate and daily allowance by grade, with effective dates. History is never edited (`409 RATE_HISTORY`).
+  - One mapping per source (km, daily allowance, each expense category) to a component marked "Paid from claims" (`HrCtcComponent.variable`), with income tax/PF/ESI/PT ticks and "treatment confirmed".
+  - "Set up defaults" adds MILEAGE, DA and EXP_REIMB, all ticks off and unconfirmed.
+- **Ledger:** `HrPayLine` (migration `20261212150000_expense_payroll`).
+  - Final approval of an expense or a built-in travel claim writes lines in the same transaction.
+  - Unmapped or unconfirmed sources are held with a reason, and released when HR fixes the mapping.
+  - The month follows the HRMS rule (`pay-lines.ts` `choosePayMonth`).
+  - Corrections after a locked payslip go to the next open month as signed lines.
+- **Payroll:**
+  - Generate takes the month's lines as one-off payments (PF, ESI, PT and tax by each line's ticks) and keeps a fingerprint. Review or approval after lines changed gives `409 PAY_LINES_CHANGED`.
+  - Reopening a payslip that holds lines gives `409 HAS_CLAIM_PAYMENTS`.
+  - Paid payslips mark their lines paid and tell the person.
+  - "Separately" mode has a payouts list, mark paid and a bank sheet.
+- **Built-in travel claims** (migration `20261212160000_builtin_travel_claims`, `TravelClaim.connectionId` nullable):
+  - Periods come from our own pay cycle.
+  - Priced locally: verified field-day km plus extra km at the grade rate on the day, DA per recorded day, and expenses (`travel-claim-builtin.ts`).
+  - They don't need `TRAVEL_CLAIMS_ENABLED`; the company setting plus built-in pay gate them.
+  - Companies with a live external HRMS keep the HRMS path, and the built-in link is off for them.
+- **Rate card for companies without HR payroll:**
+  - The lookup uses the person's designation, then role.
+  - Only admins with expenses full access edit it, at Expenses → Travel settings → Allowance rates.
+  - In payslip mode the old typed-km allowance is refused (`use_travel_claim`).
+- **Web and mobile** show each approved expense or claim's payment ("Paid in the December 2026 payslip", "Waiting for HR to set up payment"…). Mobile 1.0.3+4; release AAB built 2026-12-12.
+- **Demo** (`demo-expense-pay.ts`):
+  - grades Field staff (₹3.5/km, DA ₹250) and Managers (₹4.5/km, DA ₹350);
+  - mappings confirmed except Entertainment, which is held;
+  - payout in the payslip;
+  - Ravi's travel claim for last month and two expenses waiting for this month's payslip.
+- **Tests:** `pay-lines.test.ts`, `travel-claim-builtin.test.ts`, the `hr-expense-payroll` (11) and `demo-company` (11) integration suites, and mobile `claim_payment_status_test.dart`.
+- **For the CA:** launch-plan questions 26 to 28 (DA tax and ESI treatment, corrections as minus lines).
+- **Not done:** a payslip drill-down to each claim; HQ, ex-HQ and outstation day types for DA.
+- **Known test failure, not from this work:** the `hr-licences` integration test still calls `PUT /rbac/matrix` as a company admin, which became owner-only on 2026-12-07.

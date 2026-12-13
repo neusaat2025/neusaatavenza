@@ -313,6 +313,10 @@ model Tenant {
   hrCtcComponents    HrCtcComponent[]
   hrEmployeeCtc      HrEmployeeCtc[]
   hrPayrollSettings  HrPayrollSettings?
+  hrExpensePayrollSettings HrExpensePayrollSettings?
+  hrGradeTravelRates HrGradeTravelRate[]
+  hrPayMappings      HrPayMapping[]
+  hrPayLines         HrPayLine[]
   hrPayrolls         HrPayroll[]
   hrWageRegister     HrWageRegister[]
   hrFinancialYears   HrFinancialYear[]
@@ -4768,7 +4772,8 @@ model TravelClaim {
   id String @id @default(cuid())
   tenantId String
   employeeId String
-  connectionId String
+  /// Null: the company's built-in payroll, with no HRMS connection.
+  connectionId String?
   periodId String
   periodSnapshot Json
   state String @default("draft")
@@ -4783,7 +4788,7 @@ model TravelClaim {
   updatedAt DateTime @updatedAt
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee User @relation(fields: [employeeId], references: [id], onDelete: NoAction)
-  connection HrmsPayrollConnection @relation(fields: [connectionId], references: [id], onDelete: NoAction)
+  connection HrmsPayrollConnection? @relation(fields: [connectionId], references: [id], onDelete: NoAction)
   revisions TravelClaimRevision[]
   events TravelClaimEvent[]
   @@unique([tenantId, employeeId, periodId])
@@ -5039,6 +5044,7 @@ model HrGrade {
   updatedAt   DateTime @updatedAt
 
   tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  travelRates HrGradeTravelRate[]
   employees EmployeeProfile[]
   jobs      HrJob[]
 
@@ -5665,11 +5671,14 @@ model HrCtcComponent {
   isActive        Boolean          @default(true)
   /// Counts as wages for PF under the Code on Social Security. Null: by its code (HRA, conveyance, bonus, overtime and commission do not).
   codeWages       Boolean?
+  /// Paid from approved claims and expenses, never part of a salary structure (HRMS variable earning).
+  variable        Boolean          @default(false)
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
   tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employees HrEmployeeCtc[]
+  mappings  HrPayMapping[]
 
   @@unique([tenantId, code])
   @@unique([tenantId, name])
@@ -6784,4 +6793,114 @@ model HrCertification {
 
   @@index([tenantId, expiryDate])
   @@index([tenantId, userId])
+}
+
+/// Pay approved travel and expenses in the payslip, or separately.
+enum HrExpensePayout {
+  separate
+  payslip
+}
+
+enum HrPayLineState {
+  held
+  allocated
+  included
+  paid
+  void
+}
+
+/// How approved travel claims and expenses are paid (HRMS Avenza finance settings).
+model HrExpensePayrollSettings {
+  tenantId            String          @id
+  payoutMode          HrExpensePayout @default(separate)
+  /// Days after the payroll period ends that approvals still go into that month (-31 to 90).
+  inclusionOffsetDays Int             @default(0)
+  version             Int             @default(1)
+  updatedById         String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+/// Rupees per km and daily allowance by grade, from a date (HRMS avenza_grade_rates).
+model HrGradeTravelRate {
+  id             String    @id @default(cuid())
+  tenantId       String
+  gradeId        String
+  ratePerKm      Decimal   @db.Decimal(10, 4)
+  dailyAllowance Decimal   @default(0) @db.Decimal(10, 2)
+  effectiveFrom  DateTime  @db.Date
+  /// Null: still current.
+  effectiveTo    DateTime? @db.Date
+  createdById    String
+  createdAt      DateTime  @default(now())
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  grade  HrGrade @relation(fields: [gradeId], references: [id], onDelete: NoAction)
+
+  @@index([tenantId, gradeId, effectiveFrom])
+}
+
+/// Which payroll component pays a source, and how it is treated (HRMS mileage and expense category mappings).
+model HrPayMapping {
+  id             String          @id @default(cuid())
+  tenantId       String
+  /// mileage, daily_allowance or expense:<category code>
+  source         String
+  componentId    String?
+  outsidePayroll Boolean         @default(false)
+  /// { incomeTax, pf, esi, professionalTax }
+  treatment      Json
+  notes          String?
+  confirmed      Boolean         @default(false)
+  confirmedById  String?
+  confirmedAt    DateTime?
+  updatedAt      DateTime        @updatedAt
+
+  tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  component HrCtcComponent? @relation(fields: [componentId], references: [id], onDelete: NoAction)
+
+  @@unique([tenantId, source])
+}
+
+/// One payment from an approved travel claim or expense (HRMS avenza_payments).
+model HrPayLine {
+  id            String         @id @default(cuid())
+  tenantId      String
+  userId        String
+  /// travel_claim or expense
+  sourceType    String
+  sourceId      String
+  revision      Int
+  /// normal or reversal
+  kind          String         @default("normal")
+  mapping       String
+  componentId   String?
+  componentName String
+  amount        Decimal        @db.Decimal(12, 2)
+  /// The treatment when it was allocated; later mapping changes do not rewrite it.
+  treatment     Json
+  sourceDate    DateTime       @db.Date
+  targetMonth   Int?
+  targetYear    Int?
+  payrollId     String?
+  state         HrPayLineState
+  heldReason    String?
+  /// payslip or external
+  paidVia       String?
+  paidAt        DateTime?
+  paidRef       String?
+  decidedById   String?
+  reason        String?
+  detail        Json?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, sourceType, sourceId, revision, mapping, kind])
+  @@index([tenantId, userId, targetYear, targetMonth, state])
+  @@index([tenantId, state])
+  @@index([tenantId, payrollId])
 }

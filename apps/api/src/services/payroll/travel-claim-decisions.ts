@@ -11,6 +11,10 @@ import { sourceHash } from './source-contract.js';
 import { recordPayrollNotification } from './notifications.js';
 import { approvedTravelClaim } from './travel-claim-contract.js';
 import {supersedeOlderRevisions} from './workday-outbox.js';
+import { amountsByMapping, builtinClaimEvidence, builtinQuote } from './travel-claim-builtin.js';
+import { allocatePaySource, paymentStatusFor } from '../hr/payroll/expense-payroll.service.js';
+import { tenantToday } from '../hr/leave.service.js';
+import { claimPeriod } from './travel-claim-periods.js';
 
 const json=(v:unknown)=>JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 const fail=(message:string,statusCode=409)=>Object.assign(new Error(message),{statusCode});
@@ -31,13 +35,15 @@ export async function readTravelClaim(actor:AuthContext,id:string) {
   await requireTravelClaimOrganization(actor);
   const claim=await prisma.travelClaim.findFirst({where:{id,...await claimVisibility(actor)},include:{employee:{select:{id:true,name:true}},events:{orderBy:{createdAt:'asc'}},revisions:{orderBy:{revision:'desc'}}}});
   if(!claim)throw fail('Travel claim not found',404);
-  return {...claim,days:await travelClaimCalendar(claim),deliveries:await travelClaimDeliveries(claim)};
+  return {...claim,days:await travelClaimCalendar(claim),deliveries:await travelClaimDeliveries(claim),payment:claim.connectionId===null?(await paymentStatusFor(actor.tenantId,'travel_claim',[claim.id])).get(claim.id)??null:null};
 }
 
 export async function quoteEmployeeClaim(actor:AuthContext,id:string) {
   const claim=await readTravelClaim(actor,id);
-  const evidence=await buildClaimEvidence(prisma,claim);
-  const quote=await fetchClaimQuote(actor.tenantId,claim.connectionId,evidence.request);
+  // The built-in payroll prices it here; otherwise HRMS does.
+  const {evidence,quote}=claim.connectionId===null
+    ? await (async()=>{const evidence=await builtinClaimEvidence(prisma,claim);return {evidence,quote:await builtinQuote(prisma,actor.tenantId,evidence)};})()
+    : await (async()=>{const evidence=await buildClaimEvidence(prisma,{...claim,connectionId:claim.connectionId!});return {evidence,quote:await fetchClaimQuote(actor.tenantId,claim.connectionId!,evidence.request)};})();
   if(quote.periodHash!==evidence.period.configurationHash)throw fail('HRMS period policy differs from the saved claim');
   const route=['draft','returned','rejected','withdrawn'].includes(claim.state)
     ? {...claim as ClaimWorkflow,...await routeForSubmission(prisma,claim as ClaimWorkflow)} : claim as ClaimWorkflow;
@@ -91,7 +97,7 @@ export async function decideTravelClaim(actor:AuthContext,id:string,input:Decisi
     let workflow=claim as ClaimWorkflow;
     if(input.action==='submit'){
       workflow={...workflow,...await routeForSubmission(tx,workflow)};
-      if(workflow.additionalApproverId){
+      if(workflow.additionalApproverId&&claim.connectionId!==null){
         const connection=await tx.hrmsPayrollConnection.findFirst({where:{id:claim.connectionId,tenantId:actor.tenantId}});
         if(!(connection?.configuration as any)?.capabilities?.includes('travel-claim-additional-approval-v1'))throw fail('Update HRMS and synchronize configuration before submitting claims with an additional reviewer');
       }
@@ -101,7 +107,7 @@ export async function decideTravelClaim(actor:AuthContext,id:string,input:Decisi
     const authority={tenantId:actor.tenantId,id:actor.sub,active:true,canReview:fullReview||(assigned&&await eligibleExpenseReviewer({...actor,role:user.role},'travel_claim_approvals')),reportingEmployeeIds:fullReview?await subtreeUserIds(actor.tenantId,actor.sub,{includeSelf:false,db:tx}):[]};
     const decision=transitionClaim(workflow,authority,input.action,input.expectedVersion,input.comment);
     if(pricing) {
-      const evidence=await buildClaimEvidence(tx,claim);
+      const evidence=claim.connectionId===null?await builtinClaimEvidence(tx,claim):await buildClaimEvidence(tx,{...claim,connectionId:claim.connectionId});
       if(evidence.evidenceHash!==pricing.evidenceHash)throw fail('Travel evidence changed; refresh the claim');
       if(input.action==='submit') {
         const snapshot={...evidence,submittedAt:new Date().toISOString(),quote:pricing.quote,route:{managerId:workflow.managerId,additionalApproverId:workflow.additionalApproverId??null,finalApproverId:workflow.finalApproverId,alternateId:workflow.alternateId}};
@@ -112,8 +118,16 @@ export async function decideTravelClaim(actor:AuthContext,id:string,input:Decisi
         if(!submitted||submitted.evidenceHash!==evidence.evidenceHash||submitted.quote?.quoteHash!==pricing.quote.quoteHash)throw fail('Evidence or HRMS pricing changed after submission; return the claim for a new revision');
       }
     }
-    if(decision.state==='approved') {
-      const connection=await tx.hrmsPayrollConnection.findFirst({where:{id:claim.connectionId,tenantId:actor.tenantId}});
+    if(decision.state==='approved'&&claim.connectionId===null) {
+      // The built-in payroll: the approved price goes into the payments ledger.
+      const revision=await tx.travelClaimRevision.findUniqueOrThrow({where:{tenantId_claimId_revision:{tenantId:actor.tenantId,claimId:id,revision:claim.revision}}});
+      const submitted=revision.snapshot as any,period=claimPeriod.parse(claim.periodSnapshot);
+      const today=await tenantToday(tx,actor.tenantId);
+      await allocatePaySource(tx,{tenantId:actor.tenantId,userId:claim.employeeId,sourceType:'travel_claim',sourceId:id,revision:claim.revision,
+        sourceDate:period.end<today?period.end:today,approvedOn:today,actorId:actor.sub,amounts:amountsByMapping(submitted.quote),
+        detail:{mileage:{periodId:period.id,quoteHash:submitted.quote.quoteHash}}});
+    } else if(decision.state==='approved') {
+      const connection=await tx.hrmsPayrollConnection.findFirst({where:{id:claim.connectionId!,tenantId:actor.tenantId}});
       const capabilities=(connection?.configuration as any)?.capabilities;
       const required=pricing!.quote.mode==='live'?'travel-claim-live-v1':'travel-claim-shadow-v1';
       if(!connection||!['shadow','live'].includes(connection.mode)||!Array.isArray(capabilities)||!capabilities.includes(required))throw fail('Refresh the HRMS configuration before final approval');
@@ -127,8 +141,8 @@ export async function decideTravelClaim(actor:AuthContext,id:string,input:Decisi
         employeeId:submitted.request.employeeId,
         submittedAt:submitted.submittedAt,approvedAt,request:submitted.request,quoteHash:pricing!.quote.quoteHash,periodHash:pricing!.quote.periodHash,
         route:{managerId:workflow.managerId,...(workflow.additionalApproverId?{additionalApproverId:workflow.additionalApproverId}:{}),finalApproverId:finalReviewer(workflow)},approvals});
-      await tx.payrollOutbox.create({data:{tenantId:actor.tenantId,connectionId:claim.connectionId,sourceType:'travel_claim',sourceId:id,revision:claim.revision,payload:json(payload),payloadHash:sourceHash(payload),status:'pending'}});
-      await supersedeOlderRevisions(tx,{connectionId:claim.connectionId,sourceType:'travel_claim',sourceId:id,revision:claim.revision});
+      await tx.payrollOutbox.create({data:{tenantId:actor.tenantId,connectionId:claim.connectionId!,sourceType:'travel_claim',sourceId:id,revision:claim.revision,payload:json(payload),payloadHash:sourceHash(payload),status:'pending'}});
+      await supersedeOlderRevisions(tx,{connectionId:claim.connectionId!,sourceType:'travel_claim',sourceId:id,revision:claim.revision});
     }
     const updated=await tx.travelClaim.update({where:{id},data:{state:decision.state,version:decision.version,revision:decision.revision,managerId:workflow.managerId,additionalApproverId:workflow.additionalApproverId??null,finalApproverId:workflow.finalApproverId,alternateId:workflow.alternateId}});
     await tx.travelClaimEvent.create({data:{tenantId:actor.tenantId,claimId:id,actorId:actor.sub,mutationId:input.mutationId,requestHash:hash,action:input.action,version:updated.version,detail:json({from:claim.state,to:updated.state,revision:updated.revision,comment:input.comment??'',completedStages:decision.completedStages,quoteHash:pricing?.quote.quoteHash??null})}});

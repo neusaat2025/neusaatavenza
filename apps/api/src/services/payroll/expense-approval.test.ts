@@ -11,6 +11,8 @@ const { db } = vi.hoisted(() => ({ db: {
 } }));
 vi.mock('../../routes/rbac.js',()=>({permissionForUser:vi.fn().mockResolvedValue('full')}));
 vi.mock('../../db.js', () => ({ prisma: db }));
+// Not a company on the built-in payroll: approved expenses are not put in its payments ledger.
+vi.mock("../entitlements/entitlements.service.js", async (original) => ({ ...(await original<object>()), isFeatureEnabled: vi.fn().mockResolvedValue(false) }));
 vi.mock('../../lib/hierarchy.js',()=>({approverFor:vi.fn().mockResolvedValue('manager')}));
 const {permissionForUser}=await import('../../routes/rbac.js');
 const {approverFor}=await import('../../lib/hierarchy.js');

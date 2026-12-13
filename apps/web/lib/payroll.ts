@@ -14,6 +14,8 @@ export interface SalaryComponent {
   codeWages: boolean | null;
   /** What PF under the Code does with it (always false for deductions and employer contributions). */
   countsAsWages: boolean;
+  /** Paid from approved travel claims and expenses, never part of a salary. */
+  variable: boolean;
 }
 export interface SalaryTotals {
   totalEarnings: number; totalDeductions: number; employerContributions: number; netSalary: number; grossSalary: number; monthlyCtc: number; annualCtc: number;
@@ -173,3 +175,41 @@ export function lastMonth(today = new Date()) {
   const d = new Date(today.getFullYear(), today.getMonth() - 1, 1);
   return { month: d.getMonth() + 1, year: d.getFullYear() };
 }
+
+/* ------------------------------------------- travel and expenses in payroll */
+
+export interface Treatment { incomeTax: boolean; pf: boolean; esi: boolean; professionalTax: boolean }
+export interface PayMapping {
+  source: string; label: string; componentId: string | null; outsidePayroll: boolean; treatment: Treatment;
+  notes: string | null; confirmed: boolean; confirmedAt: string | null;
+}
+export interface TravelRate { id: string; ratePerKm: number; dailyAllowance: number; effectiveFrom: string; effectiveTo: string | null }
+export interface ExpensePay {
+  payoutMode: "separate" | "payslip"; inclusionOffsetDays: number; version: number; externalHrms: boolean; active: boolean;
+  grades: Array<{ id: string; name: string; level: number; isActive: boolean; employees: number; rates: TravelRate[] }>;
+  components: Array<{ id: string; code: string; name: string; variable: boolean; isActive: boolean; isTaxable: boolean }>;
+  mappings: PayMapping[];
+  held: Array<{ reason: string; message: string; count: number; amount: number }>;
+  toPaySeparately: { count: number; amount: number };
+}
+export interface PayoutLine {
+  id: string; userId: string; name: string; employeeCode: string; sourceType: "expense" | "travel_claim"; sourceId: string; revision: number;
+  mapping: string; label: string; componentName: string; amount: number; sourceDate: string; state: string;
+  heldReason: string | null; heldMessage: string | null; paidAt: string | null; paidRef: string | null; targetMonth: number | null; targetYear: number | null;
+}
+/** How an approved expense or travel claim was paid, on the built-in payroll. */
+export interface PaymentStatus { state: "held" | "waiting" | "in_payroll" | "paid"; label: string; amount: number; month: number | null; year: number | null; paidAt: string | null }
+export const NO_TREATMENT: Treatment = { incomeTax: false, pf: false, esi: false, professionalTax: false };
+export const TREATMENT_LABELS: Array<[keyof Treatment, string]> = [["incomeTax", "Income tax"], ["pf", "PF"], ["esi", "ESI"], ["professionalTax", "Professional tax"]];
+
+export const expensePay = {
+  get: () => api<ExpensePay>("/hr-payroll/expense-pay"),
+  saveSettings: (body: { payoutMode?: "separate" | "payslip"; inclusionOffsetDays?: number }) => api<ExpensePay>("/hr-payroll/expense-pay/settings", send("PUT", body)),
+  addRate: (body: { gradeId: string; ratePerKm: number; dailyAllowance: number; effectiveFrom: string }) => api<ExpensePay>("/hr-payroll/expense-pay/rates", send("POST", body)),
+  saveMapping: (body: Omit<PayMapping, "label" | "confirmedAt">) => api<ExpensePay>("/hr-payroll/expense-pay/mappings", send("PUT", body)),
+  defaults: () => api<ExpensePay>("/hr-payroll/expense-pay/defaults", send("POST", {})),
+  release: () => api<{ released: number }>("/hr-payroll/expense-pay/release", send("POST", {})),
+  payouts: (state: "waiting" | "paid" | "held") => api<{ items: PayoutLine[]; total: number }>("/hr-payroll/expense-pay/payouts", { query: { state } }),
+  markPaid: (body: { lineIds: string[]; paidOn: string; reference: string }) => api<{ paid: number }>("/hr-payroll/expense-pay/payouts/paid", send("POST", body)),
+  payoutSheet: () => apiBlob("/hr-payroll/expense-pay/payout-sheet"),
+};

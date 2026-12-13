@@ -39,6 +39,8 @@ const details = {
   displayOrder: z.number().int().min(0).max(10_000),
   /** For PF under the Code: true counts as wages, false is excluded, null decides by the code. */
   codeWages: z.boolean().nullable(),
+  /** Paid from approved travel claims and expenses, never part of a salary (HRMS variable earning). */
+  variable: z.boolean(),
 };
 export const CreateComponent = z.object(details).partial().required({ name: true, code: true, type: true }).strict();
 export const UpdateComponent = z.object({ ...details, isActive: z.boolean() }).partial().strict();
@@ -66,6 +68,15 @@ async function assertUnused(tx: Tx, tenantId: string, input: { name?: string; co
   }
 }
 
+/** Variable components are earnings paid from claims. Basic, HRA and gross are always salary. */
+const NEVER_VARIABLE = new Set(["BASIC", "HRA", "GROSS"]);
+function assertVariable(c: { variable?: boolean; type?: string; code?: string; calculationType?: string }) {
+  if (!c.variable) return;
+  if (c.type !== "earning") throw new HrError(400, "VARIABLE_EARNING_ONLY", "Only an earning can be paid from claims.", { field: "variable" });
+  if (NEVER_VARIABLE.has((c.code ?? "").toUpperCase())) throw new HrError(400, "VARIABLE_NOT_SALARY", `${c.code} is part of the salary, so it cannot be paid from claims.`, { field: "variable" });
+  if (c.calculationType === "percentage") throw new HrError(400, "VARIABLE_FIXED_ONLY", "A component paid from claims cannot be a percentage.", { field: "variable" });
+}
+
 /** The HRMS form requires this. Here the server does too. */
 function assertPercentage(c: { calculationType?: string; percentageOf?: string | null }) {
   if (c.calculationType === "percentage" && !c.percentageOf) {
@@ -75,6 +86,7 @@ function assertPercentage(c: { calculationType?: string; percentageOf?: string |
 
 export async function createComponent(tenantId: string, input: z.output<typeof CreateComponent>) {
   assertPercentage(input);
+  assertVariable(input);
   return prisma.$transaction(async (tx) => {
     await lockComponents(tx, tenantId);
     await assertUnused(tx, tenantId, input);
@@ -93,6 +105,12 @@ export async function updateComponent(tenantId: string, id: string, input: z.out
     await lockComponents(tx, tenantId);
     const current = await loadComponent(tx, tenantId, id);
     assertPercentage({ ...current, ...input });
+    assertVariable({ ...current, ...input });
+    // In someone's salary already: it cannot become a claims component.
+    if (input.variable && !current.variable) {
+      const used = await tx.hrEmployeeCtc.count({ where: { componentId: id, effectiveTo: null } });
+      if (used) throw new HrError(409, "IN_SALARIES", `${current.name} is in ${used} salary structure(s), so it cannot be paid from claims. Make a new component instead.`, { field: "variable" });
+    }
     await assertUnused(tx, tenantId, input, id);
     return presentComponent(await tx.hrCtcComponent.update({ where: { id }, data: input }));
   });
@@ -204,6 +222,9 @@ export async function setEmployeeCtc(actor: AuthContext, userId: string, input: 
     const ids = input.components.map((c) => c.componentId);
     if ((await tx.hrCtcComponent.count({ where: { tenantId, id: { in: ids } } })) !== ids.length) {
       throw new HrError(400, "UNKNOWN_COMPONENT", "One of those components was not found.", { field: "components" });
+    }
+    if (await tx.hrCtcComponent.count({ where: { tenantId, id: { in: ids }, variable: true } })) {
+      throw new HrError(400, "VARIABLE_COMPONENT", "Components paid from claims are not part of a salary.", { field: "components" });
     }
     const effectiveFrom = toDate(input.effectiveFrom ?? (await tenantToday(tx, tenantId)));
     const own = { tenantId, userId, ...CURRENT };

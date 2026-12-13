@@ -64,7 +64,8 @@ export const hrCompensationRoutes: FastifyPluginAsync = async (app) => {
   app.get("/:id", guard("read"), async (req) => {
     const salary = await getEmployeeCtc(tenantOf(req), idOf(req));
     const [catalogue, settings] = await Promise.all([listComponents(tenantOf(req), true), loadPaySettings(prisma, tenantOf(req))]);
-    return { ...salary, catalogue, rules: settings.statutory };
+    // Components paid from claims are never part of a salary.
+    return { ...salary, catalogue: catalogue.filter((c) => !c.variable), rules: settings.statutory };
   });
   app.post("/:id", guard("write"), async (req) => {
     const salary = await setEmployeeCtc(actorOf(req), idOf(req), parse(SetEmployeeCtc, req.body));

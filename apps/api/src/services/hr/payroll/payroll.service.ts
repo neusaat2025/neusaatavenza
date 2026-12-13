@@ -9,9 +9,11 @@ import { dayText, tenantToday, toDate } from "../leave.service.js";
 import { lockSalary, salaryForPayroll } from "./ctc.service.js";
 import { ADVISORY, BLOCKING, type PayDayNote } from "./pay-days.js";
 import { inLockOrder, lockPay, monthName } from "./pay-lock.js";
-import { NO_VARIABLE_PAYMENTS, PayrollCalculationError, calculatePayroll, resolvePayrollPeriod, type TaxRegime } from "./payroll-calculation.js";
+import { lineFingerprint } from "./pay-lines.js";
+import { PayrollCalculationError, calculatePayroll, resolvePayrollPeriod, type TaxRegime } from "./payroll-calculation.js";
 import { PAY_PERSON, loadPayData, type PayPeriod } from "./payroll-data.js";
 import { tellPayrollMoved } from "./payroll-notify.service.js";
+import { currentFingerprint, markIncluded, payslipsMoved, payslipsWithLines, variableFor } from "./expense-payroll.service.js";
 import { activeRegimes, ensureCurrentFinancialYear, taxFor } from "./tax.service.js";
 import { canApprovePayroll, loadPaySettings, type PaySettings } from "./payroll-settings.service.js";
 
@@ -20,8 +22,9 @@ import { canApprovePayroll, loadPaySettings, type PaySettings } from "./payroll-
  * (approved), paid, with the same steps back.
  *
  * Declarations and tax settings come with Step 2.5. Until then, income tax uses
- * HRMS's built-in slabs, as HRMS does when nothing is set up. Mileage and
- * expenses are still paid through expenses, not payslips.
+ * HRMS's built-in slabs, as HRMS does when nothing is set up. Approved travel
+ * claims and expenses are added as one-off earnings when the company pays them
+ * in the payslip (expense-payroll.service.ts).
  */
 
 type Tx = Prisma.TransactionClient;
@@ -93,13 +96,15 @@ async function generateOne(actor: AuthContext, userId: string, company: Company,
         days: explain(data.blocking, BLOCKING),
       });
     }
+    // Approved travel claims and expenses for this month.
+    const pay = await variableFor(tx, tenantId, userId, period.month, period.year);
     let slip;
     try {
       slip = calculatePayroll({
         month: period.month, year: period.year, ...extra, employee: { name: person.user.name, code: person.employeeCode }, components, workingDays,
         cycle: settings.cycle, attendance: data.attendance, holidays: data.holidays, approvedLeave: data.approvedLeave,
         alwaysUseAttendance: data.fieldStaff, statutory: settings.statutory, overtime: data.overtime, compOffDays: data.compOffDays,
-        variable: NO_VARIABLE_PAYMENTS, tax: await taxFor(tx, tenantId, userId, period.month, period.year, company.regimes),
+        variable: pay.variable, tax: await taxFor(tx, tenantId, userId, period.month, period.year, company.regimes),
       });
     } catch (e) {
       if (e instanceof PayrollCalculationError) throw new HrError(409, "CANNOT_CALCULATE", e.message);
@@ -109,11 +114,13 @@ async function generateOne(actor: AuthContext, userId: string, company: Company,
     const { month: m, year: y, compOffDaysGranted, periodStart, periodEnd, paymentDate, ...amounts } = slip;
     const values = {
       ...amounts, compOffDays: compOffDaysGranted, periodStart: toDate(periodStart), periodEnd: toDate(periodEnd), paymentDate: toDate(paymentDate),
-      sourceHash: data.sourceHash, source: { workingDays, overtime: data.overtime, statutory: statutoryKey(settings.statutory) },
+      sourceHash: data.sourceHash, source: { workingDays, overtime: data.overtime, statutory: statutoryKey(settings.statutory), payLines: pay.fingerprint },
       status: "generated" as const, generatedById: sub, generatedAt: new Date(),
       reviewedById: null, reviewedAt: null, approvedById: null, approvedAt: null, paidAt: null,
     };
-    return tx.hrPayroll.upsert({ where: key, create: { tenantId, userId, month: m, year: y, ...values }, update: values });
+    const saved = await tx.hrPayroll.upsert({ where: key, create: { tenantId, userId, month: m, year: y, ...values }, update: values });
+    await markIncluded(tx, saved.id, pay.lineIds);
+    return saved;
   }, { maxWait: 10_000, timeout: 30_000 });
 }
 
@@ -205,6 +212,8 @@ const NEXT: Record<HrPayrollStatus, HrPayrollStatus[]> = {
 const LABEL: Record<HrPayrollStatus, string> = { generated: "generated", reviewed: "reviewed", processed: "approved", paid: "paid", cancelled: "cancelled" };
 const APPROVED: HrPayrollStatus[] = ["processed", "paid"];
 
+const EMPTY_LINES = lineFingerprint([]);
+
 /** The PF and ESI settings a payslip was worked out with, in a fixed order so two can be compared. */
 function statutoryKey(r: PaySettings["statutory"]) {
   const { pf, esi } = r;
@@ -220,6 +229,19 @@ async function assertUnchanged(tx: Tx, tenantId: string, rows: HrPayroll[]) {
     const names = new Map((await tx.user.findMany({ where: { tenantId, id: { in: stale.map((r) => r.userId) } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     throw new HrError(409, "SETTINGS_CHANGED", `The PF or ESI settings changed after ${stale.length === 1 ? "this payslip was" : "these payslips were"} generated. Generate ${stale.length === 1 ? "it" : "them"} again.`, {
       payslips: stale.map((r) => ({ id: r.id, name: names.get(r.userId) ?? "" })),
+    });
+  }
+  // Approved travel claims and expenses for the month. Payslips made before 2026-12-12 kept none.
+  const claims: Array<{ id: string; userId: string }> = [];
+  for (const r of rows) {
+    const kept = (r.source as { payLines?: string }).payLines;
+    const now = await currentFingerprint(tx, tenantId, r.userId, r.month, r.year);
+    if (kept === undefined ? now !== EMPTY_LINES : kept !== now) claims.push({ id: r.id, userId: r.userId });
+  }
+  if (claims.length) {
+    const names = new Map((await tx.user.findMany({ where: { tenantId, id: { in: claims.map((r) => r.userId) } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+    throw new HrError(409, "PAY_LINES_CHANGED", `Approved travel claims or expenses for the month changed after ${claims.length === 1 ? "this payslip was" : "these payslips were"} generated. Generate ${claims.length === 1 ? "it" : "them"} again.`, {
+      payslips: claims.map((r) => ({ id: r.id, name: names.get(r.userId) ?? "" })),
     });
   }
   const people = new Map(
@@ -262,6 +284,14 @@ async function moveTo(actor: AuthContext, ids: string[], status: HrPayrollStatus
         throw new HrError(403, "OWN_PAYROLL", "You cannot approve or reopen your own payslip. Ask the company owner.");
       }
     }
+    // Claim payments in an approved payslip are settled: corrections go to a later month (HRMS).
+    const reopening = rows.filter((r) => APPROVED.includes(r.status) && !(r.status === "processed" && status === "paid"));
+    if (reopening.length) {
+      const holding = await payslipsWithLines(tx, reopening.map((r) => r.id));
+      if (holding.size) {
+        throw new HrError(409, "HAS_CLAIM_PAYMENTS", "This payslip pays approved travel claims or expenses, so it cannot be reopened. Correct the claim instead: the difference is paid in a later month.");
+      }
+    }
     // Later approvals of overtime must not stop a paid payslip going back to approved.
     if (status === "reviewed" || status === "processed") await assertUnchanged(tx, tenantId, rows.filter((r) => !APPROVED.includes(r.status)));
 
@@ -276,6 +306,7 @@ async function moveTo(actor: AuthContext, ids: string[], status: HrPayrollStatus
         ...(status === "generated" && { reviewedById: null, reviewedAt: null, approvedById: null, approvedAt: null, paidAt: null }),
       },
     });
+    await payslipsMoved(tx, rows.map((r) => r.id), status);
     return {
       updated: count, before: [...new Set(rows.map((r) => r.status))],
       rows: rows.map((r) => ({ id: r.id, userId: r.userId, month: r.month, year: r.year, before: r.status })),

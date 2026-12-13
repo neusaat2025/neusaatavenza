@@ -13,7 +13,8 @@ describe.skipIf(!url)("demo company (real database)", { timeout: 120_000 }, asyn
   process.env.STORAGE_LOCAL_DIR = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "demo-files-"));
   const { prisma } = await import("../db.js");
   const { seedCatalogue } = await import("../services/entitlements/seed.js");
-  const { DEMO_LOGINS, DEMO_SLUG, resetDemoCompany } = await import("../services/demo/build-demo-company.js");
+  const { DEMO_LOGINS, DEMO_SLUG, findDemoCompany, resetDemoCompany } = await import("../services/demo/build-demo-company.js");
+  const { deleteCompanyRows } = await import("../services/platform/company-delete.service.js");
   const { istToday } = await import("../services/demo/demo-hr.js");
   // In beforeAll: a skipped describe still runs its body to collect the tests.
   beforeAll(() => seedCatalogue(prisma, () => {}));
@@ -21,6 +22,9 @@ describe.skipIf(!url)("demo company (real database)", { timeout: 120_000 }, asyn
   const quiet = () => {};
 
   it("refuses to delete a company that only shares the demo code", async () => {
+    // A demo left by an earlier run holds the code: remove it first.
+    const left = await findDemoCompany(prisma);
+    if (left) await prisma.$transaction((tx) => deleteCompanyRows(tx, left.id), { timeout: 10 * 60_000, maxWait: 30_000 });
     const other = await prisma.tenant.create({ data: { name: "Not a demo", slug: DEMO_SLUG } });
     await expect(resetDemoCompany(prisma, password, quiet)).rejects.toThrow(/not the demo company/);
     expect(await prisma.tenant.findUnique({ where: { id: other.id } })).not.toBeNull();
@@ -203,6 +207,29 @@ describe.skipIf(!url)("demo company (real database)", { timeout: 120_000 }, asyn
       expect(file.contentLength, asset.title).toBeGreaterThan(100);
       file.body.destroy?.();
     }
+  });
+
+  // The owner asked (2026-12-12) how approved travel, daily allowance and
+  // expenses reach the payslip: the demo shows it set up and working.
+  it("pays an approved travel claim and expenses in this month's payslip, and holds the unmapped one", async () => {
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });
+    const today = istToday();
+    const month = Number(today.slice(5, 7)), year = Number(today.slice(0, 4));
+    expect(await prisma.hrExpensePayrollSettings.findUniqueOrThrow({ where: { tenantId: tenant.id } })).toMatchObject({ payoutMode: "payslip" });
+    const rates = await prisma.hrGradeTravelRate.findMany({ where: { tenantId: tenant.id }, include: { grade: true } });
+    expect(rates.map((r) => [r.grade.name, Number(r.ratePerKm), Number(r.dailyAllowance)]).sort()).toEqual([["Field staff", 3.5, 250], ["Managers", 4.5, 350]]);
+    const mappings = await prisma.hrPayMapping.findMany({ where: { tenantId: tenant.id } });
+    expect(mappings.find((m) => m.source === "mileage")).toMatchObject({ confirmed: true });
+    expect(mappings.find((m) => m.source === "expense:entertainment")).toMatchObject({ confirmed: false, componentId: null });
+
+    const claim = await prisma.travelClaim.findFirstOrThrow({ where: { tenantId: tenant.id } });
+    expect(claim).toMatchObject({ state: "approved", connectionId: null });
+    const lines = await prisma.hrPayLine.findMany({ where: { tenantId: tenant.id } });
+    const claimLines = lines.filter((l) => l.sourceId === claim.id);
+    expect(claimLines.map((l) => l.mapping).sort()).toEqual(["daily_allowance", "expense:meals", "mileage"]);
+    for (const l of claimLines) expect(l).toMatchObject({ state: "allocated", targetMonth: month, targetYear: year });
+    expect(lines.filter((l) => l.sourceType === "expense" && l.state === "allocated" && l.targetMonth === month)).toHaveLength(2);
+    expect(lines.filter((l) => l.state === "held").map((l) => [l.mapping, l.heldReason])).toEqual([["expense:entertainment", "mapping_required"]]);
   });
 
   it("rebuilds over itself: a visitor's change is gone and the logins still work", async () => {

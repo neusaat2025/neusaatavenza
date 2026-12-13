@@ -130,6 +130,8 @@ export interface Expense {
   withdrawalReason?: string | null;
   currentApproverId?: string | null;
   payrollStatus?:{status:string;lastErrorCode:string|null;financialState:unknown}|null;
+  /** Built-in payroll: in a payslip, paid separately, or held for HR set-up. */
+  payment?:{state:'held'|'waiting'|'in_payroll'|'paid';label:string;amount:number;month:number|null;year:number|null;paidAt:string|null}|null;
   approvalRoute?: {policyVersion:number;stages:{stage:string;userId:string;name:string}[]}|null;
   approvalStage?:number;
   approvalVersion?:number;
@@ -907,6 +909,8 @@ interface ExpenseApi {
   withdrawalReason?: string | null;
   currentApproverId?: string | null;
   payrollStatus?:{status:string;lastErrorCode:string|null;financialState:unknown}|null;
+  /** Built-in payroll: in a payslip, paid separately, or held for HR set-up. */
+  payment?:{state:'held'|'waiting'|'in_payroll'|'paid';label:string;amount:number;month:number|null;year:number|null;paidAt:string|null}|null;
   approvalRoute?: {policyVersion:number;stages:{stage:string;userId:string;name:string}[]}|null;
   approvalStage?:number;
   approvalVersion?:number;
@@ -931,7 +935,7 @@ function mapExpense(e: ExpenseApi): Expense {
     approvalRevision: e.approvalRevision,
     withdrawalReason: e.withdrawalReason ?? null,
     currentApproverId: e.currentApproverId ?? null,
-    payrollStatus:e.payrollStatus,approvalRoute:e.approvalRoute,approvalStage:e.approvalStage,approvalVersion:e.approvalVersion,approvalHistory:e.approvalHistory,
+    payment:e.payment??null,payrollStatus:e.payrollStatus,approvalRoute:e.approvalRoute,approvalStage:e.approvalStage,approvalVersion:e.approvalVersion,approvalHistory:e.approvalHistory,
   };
 }
 export async function fetchExpense(id: string): Promise<Expense> {

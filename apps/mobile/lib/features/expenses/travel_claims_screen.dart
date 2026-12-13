@@ -26,6 +26,18 @@ class TravelClaimsScreen extends ConsumerStatefulWidget {
 class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
   List<ClaimMap> _claims = [], _periods = [], _days = [];
   ClaimMap? _claim, _pricing;
+
+  /// How an approved built-in claim is paid (payslip month, date, or held).
+  Map? get _payment {
+    final claim = _claim;
+    final payment = claim == null ? null : claim['payment'];
+    return payment is Map ? payment : null;
+  }
+
+  /// Claims paid by Avenza's own payroll, not sent to an external HRMS.
+  bool get _builtin => _claim != null
+      ? _claim!.containsKey('connectionId') && _claim!['connectionId'] == null
+      : _periods.any((p) => '${p['id']}'.startsWith('builtin-'));
   String? _claimId, _selectedPeriod;
   ClaimMap _draft = {'note': '', 'adjustments': [], 'expenses': []};
   bool _busy = false, _team = false, _dirty = false, _enabled = false;
@@ -407,7 +419,7 @@ class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
                           style: Theme.of(context).textTheme.titleLarge),
                       const SizedBox(height: 8),
                       const Text(
-                          'Choose a current or past payroll period to review daily kilometres. HRMS also prepares upcoming periods for early drafts.'),
+                          'Choose a current or past payroll period to review daily kilometres.'),
                       const SizedBox(height: 16),
                       if (_periods.any(_upcoming))
                         SwitchListTile.adaptive(
@@ -426,8 +438,8 @@ class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
                           key: ValueKey('periods:$_showUpcoming'),
                           initialValue: _selectedPeriod,
                           isExpanded: true,
-                          decoration: const InputDecoration(
-                              labelText: 'HRMS payroll period *'),
+                          decoration: InputDecoration(
+                              labelText: _builtin ? 'Payroll period *' : 'HRMS payroll period *'),
                           items: _periods
                               .where((p) => _showUpcoming || !_upcoming(p))
                               .map((p) => DropdownMenuItem<String>(
@@ -465,7 +477,7 @@ class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
                           label: const Text('Open or create draft')),
                     ],
                     if (_enabled && !widget.newClaim && _claimId == null) ...[
-                      const Padding(
+                      if (!_builtin) const Padding(
                         padding: EdgeInsets.symmetric(vertical: 12),
                         child: Text(
                             'HRMS determines whether approval sends a shadow preview or schedules payroll. Payroll inclusion is separate from payment.'),
@@ -578,20 +590,20 @@ class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
                             child: const Text('Save draft')),
                       OutlinedButton(
                           onPressed: _dirty || _busy ? null : _quote,
-                          child: const Text('Review travel and HRMS rates')),
+                          child: Text(_builtin ? 'Review travel and rates' : 'Review travel and HRMS rates')),
                       if (_dirty)
                         const Text(
                             'Save your changes before requesting rates.'),
                       if (_pricing?['approvalRoute'] is List) ...[
                         Text('Approval route', style: Theme.of(context).textTheme.titleMedium),
                         ..._rows(_pricing!['approvalRoute']).map((step) => Text('${_label(step['stage'])}: ${step['name']}')),
-                        const Text('Sent to HRMS after final approval.'),
+                        Text(_builtin ? 'Paid through payroll after final approval.' : 'Sent to HRMS after final approval.'),
                       ],
                       if (quote != null) ...[
-                        Text(quote['mode'] == 'live'
+                        if (!_builtin) Text(quote['mode'] == 'live'
                             ? 'Live quotation: approval schedules an eligible payroll cycle.'
                             : 'Shadow quotation: approval sends a preview without scheduling payment.'),
-                        Text('HRMS quotation: INR ${quote['totalAmount']}',
+                        Text('${_builtin ? 'Claim total' : 'HRMS quotation'}: INR ${quote['totalAmount']}',
                             style: Theme.of(context).textTheme.titleMedium),
                         ...blockers.map((b) => Text(_label(b['code']))),
                         if (quote['submissionEnabled'] != true)
@@ -670,6 +682,11 @@ class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
                             child: const Text('Reject')),
                       ],
                       const SizedBox(height: 16),
+                      if (_payment != null) ...[
+                        Text('Payment', style: Theme.of(context).textTheme.titleMedium),
+                        Text('${_payment!['label'] ?? ''}'),
+                        const SizedBox(height: 16),
+                      ],
                       if (_rows(_claim!['deliveries']).isNotEmpty)
                         Text('HRMS delivery',
                             style: Theme.of(context).textTheme.titleMedium),

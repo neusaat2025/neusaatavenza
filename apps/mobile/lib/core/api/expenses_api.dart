@@ -52,7 +52,7 @@ class Expense {
     this.revision = 1,
     this.withdrawalReason,
     this.currentApproverId,
-    this.approvalVersion=0,this.approvalStage=0,this.approvalRoute,this.approvalHistory=const [],this.payrollStatus,
+    this.approvalVersion=0,this.approvalStage=0,this.approvalRoute,this.approvalHistory=const [],this.payrollStatus,this.payment,
   });
 
   final String id;
@@ -83,6 +83,11 @@ class Expense {
   final Map<String,dynamic>? approvalRoute;
   final List<dynamic> approvalHistory;
   final Map<String,dynamic>? payrollStatus;
+
+  /// How an approved expense is paid on the built-in payroll (null elsewhere).
+  final Map<String,dynamic>? payment;
+  String? get paymentLabel => payment?['label'] as String?;
+  bool get paymentHeld => payment?['state'] == 'held';
 
   bool get needsInformation => status == ExpenseStatus.rejected && approvalHistory.isNotEmpty && approvalHistory.last['action']=='information_requested';
 
@@ -119,6 +124,7 @@ class Expense {
         withdrawalReason: j['withdrawalReason'] as String?,
         currentApproverId: j['currentApproverId'] as String?,
         approvalVersion:(j['approvalVersion'] as num?)?.toInt()??0,approvalStage:(j['approvalStage'] as num?)?.toInt()??0,approvalRoute:j['approvalRoute'] as Map<String,dynamic>?,approvalHistory:(j['approvalHistory'] as List?)??const [],payrollStatus:j['payrollStatus'] as Map<String,dynamic>?,
+        payment: j['payment'] as Map<String,dynamic>?,
       );
 }
 

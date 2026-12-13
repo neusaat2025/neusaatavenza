@@ -20,6 +20,7 @@ import { isWarehouseUser } from "../services/inventory-custody.service.js";
 import { uploadFile, getObjectStream, storageKeys, storageConfig } from "../lib/storage.js";
 import { computeAllowance } from "../services/allowance.service.js";
 import { decideExpense, reviseExpense, requestExpenseInformation } from "../services/payroll/expense-approval.js";
+import { loadExpensePayState, paymentStatusFor } from "../services/hr/payroll/expense-payroll.service.js";
 import { recordPayrollNotification } from "../services/payroll/notifications.js";
 
 /**
@@ -119,6 +120,8 @@ function toDto(e: any) {
     withdrawalReason: e.withdrawalReason ?? null,
     receiptUrl: e.receiptUrl ?? null,
     submittedAt: e.createdAt,
+    /** How it was paid, on the built-in payroll: in a payslip, separately, or held for HR set-up. */
+    payment: e.payment ?? null,
   };
 }
 
@@ -194,7 +197,8 @@ export const expenseRoutes: FastifyPluginAsync = async (app) => {
     ]);
 
     const deliveries=items.length?await prisma.payrollOutbox.findMany({where:{tenantId,sourceType:'expense',sourceId:{in:items.map(e=>e.id)}},orderBy:{revision:'desc'},select:{sourceId:true,revision:true,status:true,lastErrorCode:true,financialState:true}}):[];
-    return { items: items.map(e=>toDto({...e,payrollStatus:deliveries.find(d=>d.sourceId===e.id)??null})), page, limit, total, totalPages: Math.ceil(total / limit) };
+    const payments=await paymentStatusFor(tenantId,'expense',items.filter(e=>e.status==='approved'||e.revision>1).map(e=>e.id));
+    return { items: items.map(e=>toDto({...e,payrollStatus:deliveries.find(d=>d.sourceId===e.id)??null,payment:payments.get(e.id)??null})), page, limit, total, totalPages: Math.ceil(total / limit) };
   });
 
   /* ── PATCH /bulk-approve  ── (must be before /:id) ───────────────────── */
@@ -348,7 +352,8 @@ export const expenseRoutes: FastifyPluginAsync = async (app) => {
     if (!expense) return reply.code(404).send({ error: "Not found" });
     if (!await canViewExpense(req.user,expense)) return reply.code(403).send({ error: "Forbidden" });
     const payrollStatus=await prisma.payrollOutbox.findFirst({where:{tenantId,sourceType:'expense',sourceId:id},orderBy:{revision:'desc'},select:{revision:true,status:true,lastErrorCode:true,financialState:true}});
-    return toDto({...expense,payrollStatus});
+    const payment=(await paymentStatusFor(tenantId,'expense',[id])).get(id)??null;
+    return toDto({...expense,payrollStatus,payment});
   });
 
   /* ── POST / ── create ─────────────────────────────────────────────────── */
@@ -367,7 +372,8 @@ export const expenseRoutes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  app.put("/allowance-rates", { preHandler: app.requireRole(["admin", "super_admin", "manager"]) }, async (req, reply) => {
+  // The company's rates: admins with full Expenses access, not any manager.
+  app.put("/allowance-rates", { preHandler: [app.requireRole(["admin", "super_admin"]), app.requirePermission("expenses", "full")] }, async (req, reply) => {
     const Body = z.object({
       designation: z.string().min(1).max(60),
       perKmRate: z.coerce.number().min(0),
@@ -412,7 +418,15 @@ export const expenseRoutes: FastifyPluginAsync = async (app) => {
     let amount = rawAmount ?? 0;
     let ratePerKm: number | undefined;
     if (isAllowance && distanceKm != null) {
-      const computed = await computeAllowance(tenantId, role, distanceKm);
+      // On the built-in payroll, km are paid from verified field days at the grade rate, never typed in.
+      const pay = await loadExpensePayState(prisma, tenantId);
+      if (pay.active && pay.payoutMode === "payslip") {
+        return reply.code(409).send({ error: "use_travel_claim", message: "Claim km through travel by payroll period. They are paid from your verified field days." });
+      }
+      // The person's designation, as the rate cards are named; the sign-in role when there is none.
+      const me = await prisma.user.findUnique({ where: { id: sub }, select: { designation: true } });
+      const computed = (me?.designation?.trim() ? await computeAllowance(tenantId, me.designation.trim(), distanceKm) : null)
+        ?? await computeAllowance(tenantId, role, distanceKm);
       if (!computed) {
         return reply.code(422).send({ error: "no_rate_card", message: "No allowance rate card is configured for your designation." });
       }

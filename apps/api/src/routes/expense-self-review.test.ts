@@ -45,6 +45,8 @@ const { prismaMock } = vi.hoisted(() => ({
 
 vi.mock("./rbac.js",()=>({permissionForUser:vi.fn().mockResolvedValue("full")}));
 vi.mock("../db.js", () => ({ prisma: prismaMock }));
+// Not a company on the built-in payroll: approved expenses are not put in its payments ledger.
+vi.mock("../services/entitlements/entitlements.service.js", async (original) => ({ ...(await original<object>()), isFeatureEnabled: vi.fn().mockResolvedValue(false) }));
 vi.mock("../queues.js", () => ({ enqueueAudit: vi.fn() }));
 
 const {permissionForUser}=await import("./rbac.js");

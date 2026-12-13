@@ -134,3 +134,27 @@ export async function sendPayrollEmail(job: PayrollEmailJob): Promise<"sent" | "
   });
   return "sent";
 }
+
+/**
+ * Claims and expenses paid outside the payslip. One message a person per
+ * source, never with an amount (it can show on a locked phone).
+ */
+export function tellClaimsPaid(tenantId: string, sources: Array<{ sourceType: string; sourceId: string }>, when: string) {
+  return (async () => {
+    const unique = [...new Map(sources.map((s) => [`${s.sourceType}:${s.sourceId}`, s])).values()];
+    const expenses = await prisma.expense.findMany({ where: { tenantId, id: { in: unique.filter((s) => s.sourceType === "expense").map((s) => s.sourceId) } }, select: { id: true, repId: true } });
+    const claims = await prisma.travelClaim.findMany({ where: { tenantId, id: { in: unique.filter((s) => s.sourceType === "travel_claim").map((s) => s.sourceId) } }, select: { id: true, employeeId: true } });
+    for (const e of expenses) {
+      await appendNotification({
+        tenantId, userId: e.repId, title: "Expense paid", body: `Your approved expense was paid ${when}.`, deepLink: `/expenses?expense=${e.id}`,
+        category: "reminder", type: "expense_paid", sourceType: "expense", sourceEntityId: e.id, dedupeKey: `expense-paid:${e.id}`,
+      }).catch(() => {});
+    }
+    for (const c of claims) {
+      await appendNotification({
+        tenantId, userId: c.employeeId, title: "Travel claim paid", body: `Your approved travel claim was paid ${when}.`, deepLink: `/expenses/travel?claim=${c.id}`,
+        category: "reminder", type: "travel_claim_paid", sourceType: "travel_claim", sourceEntityId: c.id, dedupeKey: `travel-claim-paid:${c.id}`,
+      }).catch(() => {});
+    }
+  })().catch(() => {});
+}

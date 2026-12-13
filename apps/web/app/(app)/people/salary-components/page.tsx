@@ -83,7 +83,7 @@ function Body() {
           <section key={type} aria-label={title} className="space-y-2">
             <h2 className="text-base font-semibold">{title} <span className="text-sm font-normal" style={muted}>({list.length})</span></h2>
             {list.length === 0 ? <p className="text-sm" style={muted}>None yet.</p> : (
-              <Table head={["Code", "Name", "Worked out as", "Default", "Taxable", "Mandatory", ...(type === "earning" ? ["PF wages (Code)"] : []), "Status", ""]}>
+              <Table head={["Code", "Name", "Worked out as", "Default", "Taxable", "Mandatory", ...(type === "earning" ? ["PF wages (Code)", "Paid from claims"] : []), "Status", ""]}>
                 {list.map((c) => {
                   const warn = looksBuiltIn(c.code, c.type);
                   return (
@@ -105,6 +105,7 @@ function Body() {
                           <div className="text-xs" style={muted}>{c.codeWages === null || c.code === "BASIC" ? "By the Code" : "Marked by HR"}</div>
                         </td>
                       )}
+                      {type === "earning" && <td className="px-4 py-3">{c.variable ? <Badge tone="info">Yes</Badge> : "No"}</td>}
                       <td className="px-4 py-3"><Badge tone={c.isActive ? "success" : "neutral"}>{c.isActive ? "Active" : "Inactive"}</Badge></td>
                       <td className="space-x-2 whitespace-nowrap px-4 py-3 text-right">
                         {canWrite && <Button size="sm" variant="secondary" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>Edit</Button>}
@@ -135,6 +136,7 @@ function ComponentModal({ component, onClose }: { component: SalaryComponent | n
     displayOrder: String(component?.displayOrder ?? ""), isTaxable: String(component?.isTaxable ?? true),
     isMandatory: String(component?.isMandatory ?? false), isActive: String(component?.isActive ?? true),
     codeWages: component?.codeWages == null ? "" : String(component.codeWages),
+    variable: String(component?.variable ?? false),
   });
   const set = (key: string, value: string) => setForm((f) => ({ ...f, [key]: key === "code" ? value.toUpperCase() : value }));
   const percentage = form.calculationType === "percentage";
@@ -149,6 +151,7 @@ function ComponentModal({ component, onClose }: { component: SalaryComponent | n
       defaultValue: percentage ? entered : Math.round((entered / 12) * 100) / 100,
       displayOrder: Number(form.displayOrder) || 0, isTaxable: form.isTaxable === "true", isMandatory: form.isMandatory === "true",
       codeWages: form.codeWages === "" ? null : form.codeWages === "true",
+      ...(form.type === "earning" ? { variable: form.variable === "true" } : {}),
       ...(component ? { isActive: form.isActive === "true" } : {}),
     }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["salary-components"] }); toast({ title: "Component saved", tone: "success" }); onClose(); },
@@ -176,6 +179,13 @@ function ComponentModal({ component, onClose }: { component: SalaryComponent | n
               form={form} set={set} name="codeWages" label="Wages for PF under the Code"
               options={[{ value: "", label: "By the Code (house rent, conveyance, bonus, overtime, commission are not)" }, { value: "true", label: "Counts as wages" }, { value: "false", label: "Not wages" }]}
               hint="Used only when Payroll settings work PF out under the Code"
+            />
+          )}
+          {form.type === "earning" && !["BASIC", "HRA", "GROSS"].includes(form.code ?? "") && (
+            <SelectInput
+              form={form} set={set} name="variable" label="Paid from claims"
+              options={[{ value: "false", label: "No, part of salaries" }, { value: "true", label: "Yes, pays approved travel claims and expenses" }]}
+              hint="Claims components are never in a salary. Map them in Travel & Expense Pay."
             />
           )}
           {component && <SelectInput form={form} set={set} name="isActive" label="Status" options={[{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }]} hint="Inactive components are left out of new salaries" />}

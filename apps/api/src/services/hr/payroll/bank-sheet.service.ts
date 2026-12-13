@@ -90,6 +90,45 @@ export async function bankSheet(tenantId: string, input: z.output<typeof BankShe
   };
 }
 
+/**
+ * Approved travel claims and expenses waiting to be paid outside the payslip,
+ * one row a person, in the same layout as the salary sheet. Paying is still
+ * recorded with "Mark paid".
+ */
+export async function claimsPayoutSheet(tenantId: string) {
+  const lines = await prisma.hrPayLine.findMany({ where: { tenantId, state: "allocated", targetMonth: null, paidVia: null }, select: { userId: true, amount: true } });
+  const totals = new Map<string, number>();
+  for (const l of lines) totals.set(l.userId, round2((totals.get(l.userId) ?? 0) + Number(l.amount)));
+  const payable = [...totals].filter(([, amount]) => amount > 0);
+  if (!payable.length) throw new HrError(404, "NOTHING_TO_PAY", "No approved claims or expenses are waiting to be paid separately.");
+  const people = await prisma.user.findMany({
+    where: { tenantId, id: { in: payable.map(([id]) => id) } },
+    select: { id: true, name: true, employeeProfile: { select: { bankName: true, bankBranch: true, bankIfsc: true, bankAccountEnc: true } } },
+    orderBy: { name: "asc" },
+  });
+  const unreadable: string[] = [];
+  const rows = people.map((u) => {
+    const p = u.employeeProfile;
+    let account = "";
+    if (p?.bankAccountEnc) {
+      try { account = decryptPii(p.bankAccountEnc, { tenantId, userId: u.id, field: "bankAccount" }); } catch (e) {
+        if (e instanceof PiiKeyMissingError) throw e;
+        unreadable.push(u.name);
+      }
+    }
+    return [u.name, account || "—", p?.bankName || "—", p?.bankBranch || "—", p?.bankIfsc || "—", totals.get(u.id)!] as const;
+  });
+  if (unreadable.length) {
+    throw new HrError(409, "BANK_DETAILS_UNREADABLE", `The saved bank account of ${unreadable.slice(0, 5).join(", ")}${unreadable.length > 5 ? ` and ${unreadable.length - 5} more` : ""} cannot be read. Enter it again on the employee's record.`);
+  }
+  const { name: company } = await companyInfo(tenantId);
+  const title = "Claims and expenses";
+  return {
+    buffer: await excel(rows, company, title), people: rows.length,
+    filename: "Claims_Payout.xlsx", type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  };
+}
+
 type Row = readonly [name: string, account: string, bank: string, branch: string, ifsc: string, amount: number];
 const HEADERS = ["S.NO", "Beneficiary Name", "Account No.", "Bank Name", "Branch", "IFSC Code", "NEFT Amount", "AMOUNT"];
 const totalOf = (rows: readonly Row[]) => round2(rows.reduce((sum, r) => sum + r[5], 0));

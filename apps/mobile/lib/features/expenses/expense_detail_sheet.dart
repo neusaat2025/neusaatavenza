@@ -228,6 +228,8 @@ class _ExpenseDetailSheetState extends ConsumerState<ExpenseDetailSheet> {
             _row(Icons.payments_outlined, 'HRMS delivery', '${e.payrollStatus!['status']} ${e.payrollStatus!['lastErrorCode'] ?? ''}'.replaceAll('_', ' '), scheme),
             if (e.payrollStatus!['financialState'] is Map) _row(Icons.account_balance_outlined, 'Payment status', '${e.payrollStatus!['financialState']['state'] ?? 'Awaiting allocation'}'.replaceAll('_', ' '), scheme),
           ],
+          if (e.paymentLabel != null)
+            _row(e.paymentHeld ? Icons.hourglass_empty : Icons.payments_outlined, 'Payment', e.paymentLabel!, scheme),
           if ((e.repName ?? '').isNotEmpty)
             _row(Icons.person_outline, 'Rep', e.repName!, scheme),
           if (e.doctorName != null)

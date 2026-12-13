@@ -5,6 +5,7 @@ import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {api} from '@/lib/apiClient';
 import {PageHeader} from '@/components/ui/PageHeader';
 import {Button} from '@/components/ui/Button';
+import {fetchAllowanceRates,upsertAllowanceRate} from '@/lib/api';
 type Settings={enabled:boolean;generalExpensesEnabled:boolean;version:number;additionalApproverId:string|null;additionalAlternateId:string|null;finalApproverId:string|null;alternateId:string|null};
 export default function TravelClaimSettingsPage(){
  const qc=useQueryClient();
@@ -30,5 +31,32 @@ export default function TravelClaimSettingsPage(){
  <label className="block text-sm">Reason for this change<textarea required minLength={10} maxLength={1000} className="mt-1 w-full rounded-lg border bg-transparent p-2" value={reason} onChange={e=>setReason(e.target.value)}/></label>
  <p className="text-sm">One decision completes consecutive stages assigned to the same person. If another reviewer is between their stages, final approval is still required afterward. HRMS receives the claim only after all required stages. Changes apply to new submissions; existing submitted routes remain unchanged.</p>
  <Button type="submit" disabled={reason.trim().length<10||save.isPending}>Save approval settings</Button>
- </form>}</div>;
+ </form>}<AllowanceRates/></div>;
+}
+
+/**
+ * Km and daily allowance by designation, for allowance claims typed in on the
+ * phone. Companies on the built-in payroll set rates by grade in People, Travel
+ * & Expense Pay, from verified field days, instead.
+ */
+function AllowanceRates(){
+ const qc=useQueryClient();
+ const rates=useQuery({queryKey:['allowance-rates'],queryFn:fetchAllowanceRates});
+ const [form,setForm]=useState({designation:'',perKmRate:'',dailyAllowance:''});
+ const save=useMutation({mutationFn:()=>upsertAllowanceRate({designation:form.designation.trim(),perKmRate:Number(form.perKmRate),dailyAllowance:Number(form.dailyAllowance)||0}),
+  onSuccess:async()=>{setForm({designation:'',perKmRate:'',dailyAllowance:''});await qc.invalidateQueries({queryKey:['allowance-rates']});}});
+ return <section className="space-y-3 rounded-xl border p-5" aria-label="Allowance rates">
+  <h2 className="text-base font-semibold">Allowance rates by designation</h2>
+  <p className="text-sm">Used for allowance claims: km times the rate, plus the daily allowance. Name each rate exactly as the designation on the person&apos;s profile (for example &quot;Medical Representative&quot;). Without a match, their sign-in role is tried (mr, manager). On the built-in payroll, set rates by grade in People &rarr; Travel &amp; Expense Pay instead.</p>
+  {rates.error&&<p role="alert" className="text-sm">{(rates.error as Error).message}</p>}
+  {rates.data&&(rates.data.items.length===0?<p className="text-sm">No rates yet.</p>:<table className="w-full text-left text-sm"><thead><tr><th>Designation</th><th>Per km</th><th>Daily allowance</th><th>Status</th></tr></thead><tbody>{rates.data.items.map(r=><tr key={r.id}><td className="py-1">{r.designation}</td><td>₹{r.perKmRate}</td><td>₹{r.dailyAllowance}</td><td>{r.isActive?'Active':'Inactive'}</td></tr>)}</tbody></table>)}
+  <form className="grid gap-2 sm:grid-cols-4" onSubmit={e=>{e.preventDefault();save.mutate();}}>
+   <input required maxLength={60} aria-label="Designation" placeholder="Designation" className="rounded-lg border bg-transparent p-2 text-sm" value={form.designation} onChange={e=>setForm({...form,designation:e.target.value})}/>
+   <input required type="number" min={0} step="any" aria-label="Rate per km" placeholder="Rate per km (₹)" className="rounded-lg border bg-transparent p-2 text-sm" value={form.perKmRate} onChange={e=>setForm({...form,perKmRate:e.target.value})}/>
+   <input type="number" min={0} step="any" aria-label="Daily allowance" placeholder="Daily allowance (₹)" className="rounded-lg border bg-transparent p-2 text-sm" value={form.dailyAllowance} onChange={e=>setForm({...form,dailyAllowance:e.target.value})}/>
+   <Button type="submit" disabled={save.isPending}>Save rate</Button>
+  </form>
+  {save.error&&<p role="alert" className="text-sm">{(save.error as Error).message}</p>}
+  <p className="text-xs">Saving a designation that already has a rate replaces it. Only admins with full Expenses access can change rates.</p>
+ </section>;
 }

@@ -11,6 +11,7 @@ import { supersedeOlderRevisions } from './workday-outbox.js';
 import { initialApprover } from '../approval-routing.service.js';
 import { z } from 'zod';
 import { expenseDescription } from '../../lib/expense-label.js';
+import { allocateExpense } from '../hr/payroll/expense-payroll.service.js';
 
 export const expenseCorrection = z.object({expectedRevision:z.number().int().positive(),amount:z.number().positive().max(100000).refine(v=>Math.abs(v*100-Math.round(v*100))<0.000001,'Use at most two decimal places'),reason:z.string().trim().min(10).max(1000)}).strict();
 /** Correct the claim through its original approval workflow. Previous approved
@@ -59,6 +60,8 @@ export async function snapshotApprovedExpense(tx: Prisma.TransactionClient, expe
     approvedAt: expense.approvedAt, snapshot, payloadHash: sourceHash(snapshot),
   } });
   await enqueueExpenseRevision(tx, revision);
+  // Companies on the built-in payroll: into the payments ledger (does nothing with an external HRMS).
+  await allocateExpense(tx, tenantId, expenseId, expense.approvedById);
 }
 
 /** Also used by reconciliation: older approved revisions are not forgotten. */

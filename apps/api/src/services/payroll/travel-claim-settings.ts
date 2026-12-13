@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../db.js';
 import { isTenantAdmin, type AuthContext } from '../../lib/access-control.js';
 import { permissionForUser } from '../../routes/rbac.js';
+import { builtInPayActive } from '../hr/payroll/expense-payroll.service.js';
 const fail=(message:string,statusCode=409)=>Object.assign(new Error(message),{statusCode});
 export const travelClaimSettings=z.object({enabled:z.boolean().default(false),generalExpensesEnabled:z.boolean().default(false),version:z.number().int().nonnegative().default(0),additionalApproverId:z.string().min(1).max(100).nullable().default(null),additionalAlternateId:z.string().min(1).max(100).nullable().default(null),finalApproverId:z.string().min(1).max(100).nullable().default(null),alternateId:z.string().min(1).max(100).nullable().default(null)}).strict();
 const json=(v:unknown)=>JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
@@ -13,7 +14,7 @@ async function authorize(actor:AuthContext) {
 export async function getTravelClaimSettings(actor:AuthContext) {
   await authorize(actor);
   const tenant=await prisma.tenant.findUnique({where:{id:actor.tenantId},select:{settings:true}});
-  return {settings:travelClaimSettings.parse((tenant?.settings as any)?.travelClaims??{}),serverEnabled:process.env.TRAVEL_CLAIMS_ENABLED==='true'};
+  return {settings:travelClaimSettings.parse((tenant?.settings as any)?.travelClaims??{}),serverEnabled:process.env.TRAVEL_CLAIMS_ENABLED==='true'||await builtInPayActive(prisma,actor.tenantId)};
 }
 export async function listTravelClaimApprovers(actor:AuthContext,search:string) {
   await authorize(actor);
@@ -25,7 +26,8 @@ export async function listTravelClaimApprovers(actor:AuthContext,search:string) 
 export async function saveTravelClaimSettings(actor:AuthContext,body:unknown) {
   await authorize(actor);
   const {reason,...input}=travelClaimSettings.extend({reason:z.string().trim().min(10).max(1000)}).parse(body);
-  if(input.enabled&&process.env.TRAVEL_CLAIMS_ENABLED!=='true')throw fail('Travel claims have not been enabled on this server');
+  // The built-in payroll needs no server flag: that flag is for the external HRMS rollout.
+  if(input.enabled&&process.env.TRAVEL_CLAIMS_ENABLED!=='true'&&!await builtInPayActive(prisma,actor.tenantId))throw fail('Travel claims have not been enabled on this server');
   return prisma.$transaction(async tx=>{
     await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id=${actor.tenantId} FOR UPDATE`;
     const tenant=await tx.tenant.findUniqueOrThrow({where:{id:actor.tenantId}});

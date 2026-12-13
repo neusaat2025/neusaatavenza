@@ -5,6 +5,7 @@ import { seedDemoSfa } from "./demo-sfa.js";
 import { istToday, seedDemoHr } from "./demo-hr.js";
 import { seedDemoField } from "./demo-field.js";
 import { seedDemoPayroll } from "./demo-payroll.js";
+import { seedDemoExpensePay } from "./demo-expense-pay.js";
 
 /**
  * The demo company prospects are given (owner's decision, 2026-12-07): one
@@ -91,8 +92,10 @@ export async function buildDemoCompany(prisma: PrismaClient, password: string, l
     [owner, 150000], [hr, 60000], [manager, 75000], [reps[0]!, 35000], [reps[1]!, 32000], [reps[2]!, 30000], [anand, 28000], [meena, 18000], // Meena is under the ESI limit, so the ESI register has an entry
   ], today);
   for (const p of payroll.problems) log(`[demo] payroll note: ${p}`);
+  log("[demo] travel and expenses in payroll…");
+  const expensePay = await seedDemoExpensePay(prisma, tenant.id, { owner, manager, reps }, today);
   log(`[demo] ready: ${tenant.name} (${tenant.id}), ${hrResult.employees} people, ${field.fieldDays} field days, ${payroll.paid} payslips paid for ${payroll.month}/${payroll.year}`);
-  return { tenantId: tenant.id, payroll, field, hr: hrResult };
+  return { tenantId: tenant.id, payroll, field, hr: hrResult, expensePay };
 }
 
 /** Deletes the demo company completely (rows and files) and builds it again. */

@@ -9,7 +9,12 @@
  * never put in the audit log.
  */
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
-import { BankCheck, BankSheet, bankSheet, checkBankDetails } from "../services/hr/payroll/bank-sheet.service.js";
+import { BankCheck, BankSheet, bankSheet, checkBankDetails, claimsPayoutSheet } from "../services/hr/payroll/bank-sheet.service.js";
+import {
+  AddTravelRate, MarkPaid, PayoutQuery, SaveExpensePaySettings, SavePayMapping,
+  addTravelRate, getExpensePayroll, listPayouts, markPaidSeparately, releaseHeld, saveExpensePaySettings, savePayMapping, setUpExpensePayDefaults,
+} from "../services/hr/payroll/expense-payroll.service.js";
+import { tellClaimsPaid } from "../services/hr/payroll/payroll-notify.service.js";
 import { SavePayrollSettings, getPayrollSettings, pfWagePreview, savePayrollSettings } from "../services/hr/payroll/payroll-settings.service.js";
 import {
   MyPayslipQuery, myPayslip, myPayslipPdf, myPayslips, payslipForHr, payslipPdfForHr,
@@ -42,6 +47,48 @@ export const hrPayrollRoutes: FastifyPluginAsync = async (app) => {
     const saved = await savePayrollSettings(actorOf(req), input);
     await audit(req, "payroll_settings_saved", tenantOf(req), input, "payroll_settings");
     return saved;
+  });
+
+  // Approved travel claims and expenses: rates, component mapping and payment (HRMS Avenza finance).
+  const full = { preHandler: guard("full") };
+  app.get("/expense-pay", read, async (req) => getExpensePayroll(actorOf(req)));
+  app.put("/expense-pay/settings", { preHandler: [...guard("full"), requireAdmin] }, async (req) => {
+    const input = parse(SaveExpensePaySettings, req.body);
+    const saved = await saveExpensePaySettings(actorOf(req), input);
+    await audit(req, "expense_pay_settings_saved", tenantOf(req), input, "payroll_settings");
+    return saved;
+  });
+  app.post("/expense-pay/rates", full, async (req) => {
+    const input = parse(AddTravelRate, req.body);
+    const saved = await addTravelRate(actorOf(req), input);
+    await audit(req, "travel_rate_added", input.gradeId, input, "payroll_settings");
+    return saved;
+  });
+  app.put("/expense-pay/mappings", full, async (req) => {
+    const input = parse(SavePayMapping, req.body);
+    const saved = await savePayMapping(actorOf(req), input);
+    await audit(req, "pay_mapping_saved", input.source, input, "payroll_settings");
+    return saved;
+  });
+  app.post("/expense-pay/defaults", full, async (req) => {
+    const saved = await setUpExpensePayDefaults(actorOf(req));
+    await audit(req, "pay_mapping_defaults", tenantOf(req), {}, "payroll_settings");
+    return saved;
+  });
+  app.post("/expense-pay/release", full, async (req) => releaseHeld(actorOf(req)));
+  app.get("/expense-pay/payouts", full, async (req) => listPayouts(tenantOf(req), parse(PayoutQuery, req.query)));
+  app.post("/expense-pay/payouts/paid", full, async (req) => {
+    const input = parse(MarkPaid, req.body);
+    const result = await markPaidSeparately(actorOf(req), input);
+    await audit(req, "claims_marked_paid", tenantOf(req), { lines: input.lineIds.length, reference: input.reference }, "payroll");
+    void tellClaimsPaid(tenantOf(req), result.sources, `on ${input.paidOn}`);
+    return { paid: result.paid };
+  });
+  // Account numbers, so full access, and every download is recorded.
+  app.get("/expense-pay/payout-sheet", { ...full, ...limited }, async (req, reply) => {
+    const file = await claimsPayoutSheet(tenantOf(req));
+    await audit(req, "claims_payout_sheet_downloaded", tenantOf(req), { people: file.people }, "payroll");
+    return send(reply, file, file.type);
   });
 
   app.get("/check", write, async (req) => checkPayroll(tenantOf(req), parse(CheckPayroll, req.query)));

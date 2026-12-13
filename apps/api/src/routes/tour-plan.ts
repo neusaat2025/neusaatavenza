@@ -1,3 +1,4 @@
+import { refreshAttendanceForPlan } from '../services/payroll/attendance-sweep.js';
 import type { FastifyPluginAsync } from "fastify";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -462,6 +463,7 @@ async function approveAddedDays(input: {
     },
   });
   await materialiseRoutesForPlan(plan.id);
+  void refreshAttendanceForPlan(actor.tenantId, plan.id).catch(() => {});
   const expiredDates = parsed.data.days
     .filter((day) => day.date.toISOString().slice(0, 10) < editableFrom)
     .map((day) => day.date.toISOString().slice(0, 10));
@@ -1409,6 +1411,7 @@ export const tourPlanRoutes: FastifyPluginAsync = async (app) => {
       });
       void enqueueAudit({ tenantId, userId: sub, action: "auto_approve", entityType: "tour_plan", entityId: id, ip: req.ip });
       await materialiseRoutesForPlan(id);
+      void refreshAttendanceForPlan(tenantId, id).catch(() => {});
       return serialize(plan, await editableFromForTenant(tenantId));
     }
     const plan = await transitionTourPlan({
@@ -1555,6 +1558,8 @@ export const tourPlanRoutes: FastifyPluginAsync = async (app) => {
       // check-in snapshots. Awaited rather than fired-and-forgotten: a rep
       // whose plan is approved must not open the app to "No route planned".
       await materialiseRoutesForPlan(id);
+      // Days worked before this approval were waiting on it; re-check them now.
+      void refreshAttendanceForPlan(tenantId, id).catch(() => {});
       return serialize(plan, await editableFromForTenant(tenantId));
     },
   );

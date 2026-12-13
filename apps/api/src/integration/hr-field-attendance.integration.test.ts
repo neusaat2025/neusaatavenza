@@ -44,7 +44,7 @@ describe.skipIf(!url)("Field attendance (real database)", async () => {
   const { reconcileFieldDay } = await import("../services/hr/field-attendance.service.js");
   const { RECHECK, recheckFieldDay } = await import("../services/hr/field-policy.js");
   const { sourceHash } = await import("../services/payroll/source-contract.js");
-  const { refreshAttendanceForDcr } = await import("../services/payroll/attendance-sweep.js");
+  const { refreshAttendanceForDcr, refreshAttendanceForPlan } = await import("../services/payroll/attendance-sweep.js");
 
   const app = Fastify();
   await app.register(cookie);
@@ -330,6 +330,20 @@ describe.skipIf(!url)("Field attendance (real database)", async () => {
     await ok(decide("admin", id, "keep", "no_longer_qualifies"));
     await checkFieldDay(s.t, id);
     expect(await result(id)).toBe("counted no_longer_qualifies");
+  });
+
+  it("re-checks days worked before the tour plan was approved, as soon as it is approved", async () => {
+    const day = daysAgo(7);
+    const plans = { tenantId: s.t, repId: ids.rep3!, month: day.slice(0, 7) };
+    await prisma.tourPlan.updateMany({ where: plans, data: { status: "submitted" } });
+    const id = await fieldDay("rep3", day);
+    await dcr("rep3", day);
+    await checkFieldDay(s.t, id);
+    expect([await result(id), await attendance("rep3", day)]).toEqual(["waiting requirements_not_met", null]);
+    await prisma.tourPlan.updateMany({ where: plans, data: { status: "approved" } });
+    const { id: planId } = await prisma.tourPlan.findFirstOrThrow({ where: plans });
+    await refreshAttendanceForPlan(s.t, planId); // what approving a plan runs
+    expect([await result(id), await attendance("rep3", day)]).toEqual(["counted", "present field 8"]);
   });
 
   it("asks HR about leave and holidays, including ones added after the day was counted", async () => {

@@ -1,7 +1,7 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
 const mock=vi.hoisted(()=>({
  db:{$transaction:vi.fn(),$queryRaw:vi.fn(),tenant:{findUnique:vi.fn()},user:{findFirst:vi.fn(),findMany:vi.fn()},hrmsPayrollConnection:{findFirst:vi.fn()},payrollOutbox:{create:vi.fn()},travelClaim:{findFirst:vi.fn(),update:vi.fn()},travelClaimEvent:{findUnique:vi.fn(),create:vi.fn(),findMany:vi.fn()},travelClaimRevision:{findUnique:vi.fn(),findUniqueOrThrow:vi.fn(),create:vi.fn()}},
- gate:vi.fn(),permission:vi.fn(),subtree:vi.fn(),build:vi.fn(),quote:vi.fn(),notify:vi.fn(),
+ gate:vi.fn(),permission:vi.fn(),subtree:vi.fn(),build:vi.fn(),quote:vi.fn(),notify:vi.fn(),builtinEvidence:vi.fn(),builtinQuote:vi.fn(),
 }));
 vi.mock('../../db.js',()=>({prisma:mock.db}));
 vi.mock('./travel-claims.js',()=>({requireTravelClaimOrganization:mock.gate,travelClaimCalendar:async()=>[],travelClaimDeliveries:async()=>[]}));
@@ -9,6 +9,8 @@ vi.mock('../../routes/rbac.js',()=>({permissionForUser:mock.permission}));
 vi.mock('../../lib/hierarchy.js',()=>({subtreeUserIds:mock.subtree}));
 vi.mock('../../lib/access-control.js',()=>({isTenantAdmin:(a:any)=>a.role==='admin'||a.role==='super_admin'}));
 vi.mock('./travel-claim-quote.js',()=>({buildClaimEvidence:mock.build,fetchClaimQuote:mock.quote}));
+vi.mock('./travel-claim-builtin.js',async(orig)=>({...await orig<any>(),builtinClaimEvidence:mock.builtinEvidence,builtinQuote:mock.builtinQuote}));
+vi.mock('../hr/payroll/expense-payroll.service.js',()=>({allocatePaySource:vi.fn(),paymentStatusFor:async()=>new Map()}));
 vi.mock('./notifications.js',()=>({recordPayrollNotification:mock.notify}));
 vi.mock('./workday-outbox.js',()=>({supersedeOlderRevisions:vi.fn()}));
 import {claimVisibility,decideTravelClaim,startTravelClaimCorrection,reassignTravelClaim} from './travel-claim-decisions.js';
@@ -164,5 +166,20 @@ describe('travel assignment without module-wide approval permission',()=>{
   mock.db.travelClaim.findFirst.mockResolvedValue({...base,state:'additional_review',additionalApproverId:'s'});
   expect((await decideTravelClaim(actor('s'),'c',{...input,action:'return',comment:'Please explain the missing journey'})).claim.state).toBe('returned');
   expect(mock.quote).not.toHaveBeenCalled();expect(mock.db.payrollOutbox.create).not.toHaveBeenCalled();
+ });
+ it('a built-in payroll claim never mentions HRMS when the quote is stale or blocked',async()=>{
+  const builtin={...base,connectionId:null};
+  mock.db.travelClaim.findFirst.mockResolvedValue(builtin);
+  mock.builtinEvidence.mockResolvedValue(evidence);mock.builtinQuote.mockResolvedValue({...quote,provider:'builtin'});
+  const stale=decideTravelClaim(actor('m'),'c',{...input,quoteHash:'c'.repeat(64)});
+  await expect(stale).rejects.toThrow('Refresh and review the current quotation before continuing');
+  mock.builtinQuote.mockResolvedValue({...quote,provider:'builtin',submissionEnabled:false});
+  const blocked=decideTravelClaim(actor('m'),'c',input);
+  await expect(blocked).rejects.toThrow('Claim submission is not ready; resolve quotation blockers first');
+  await expect(decideTravelClaim(actor('m'),'c',input)).rejects.not.toThrow(/HRMS/);
+  expect(mock.db.travelClaim.update).not.toHaveBeenCalled();
+ });
+ it('a claim priced by an external HRMS still says so',async()=>{
+  await expect(decideTravelClaim(actor('m'),'c',{...input,quoteHash:'c'.repeat(64)})).rejects.toThrow('Refresh and review the current HRMS quotation before continuing');
  });
 });

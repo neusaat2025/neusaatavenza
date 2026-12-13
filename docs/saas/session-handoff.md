@@ -234,3 +234,9 @@ The owner asked how approved travel, km and expenses reach payroll. On built-in 
 - **For the CA:** launch-plan questions 26 to 28 (DA tax and ESI treatment, corrections as minus lines).
 - **Not done:** a payslip drill-down to each claim; HQ, ex-HQ and outstation day types for DA.
 - **Known test failure, not from this work:** the `hr-licences` integration test still calls `PUT /rbac/matrix` as a company admin, which became owner-only on 2026-12-07.
+- **Live field test on the production demo (2026-12-13):**
+  - Priya: tablet check-in, 4.6 km, DCR approved. The day counted at once (present, 6 h on the FIELD shift).
+  - Her December claim (₹549.71: km and DA for 11 and 13 Dec) was approved and added exactly that to gross and net on the payslip, with no PF/ESI/PT/TDS.
+  - Two fixes came out of it:
+    - built-in payroll claim messages no longer say "HRMS";
+    - approving a tour plan now re-checks the days already worked that month (`refreshAttendanceForPlan` in `attendance-sweep.ts`, called from the three approval paths in `tour-plan.ts`). Before, they waited for the nightly run.

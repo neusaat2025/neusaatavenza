@@ -44,7 +44,7 @@ export async function quoteEmployeeClaim(actor:AuthContext,id:string) {
   const {evidence,quote}=claim.connectionId===null
     ? await (async()=>{const evidence=await builtinClaimEvidence(prisma,claim);return {evidence,quote:await builtinQuote(prisma,actor.tenantId,evidence)};})()
     : await (async()=>{const evidence=await buildClaimEvidence(prisma,{...claim,connectionId:claim.connectionId!});return {evidence,quote:await fetchClaimQuote(actor.tenantId,claim.connectionId!,evidence.request)};})();
-  if(quote.periodHash!==evidence.period.configurationHash)throw fail('HRMS period policy differs from the saved claim');
+  if(quote.periodHash!==evidence.period.configurationHash)throw fail(`${claim.connectionId===null?'Payroll':'HRMS'} period policy differs from the saved claim`);
   const route=['draft','returned','rejected','withdrawn'].includes(claim.state)
     ? {...claim as ClaimWorkflow,...await routeForSubmission(prisma,claim as ClaimWorkflow)} : claim as ClaimWorkflow;
   const stages=[{stage:'manager',id:route.managerId},...(route.additionalApproverId?[{stage:'additional',id:route.additionalApproverId}]:[]),{stage:'final',id:finalReviewer(route)}];
@@ -81,9 +81,11 @@ export async function decideTravelClaim(actor:AuthContext,id:string,input:Decisi
   const receipt=await prisma.travelClaimEvent.findUnique({where:{tenantId_mutationId:{tenantId:actor.tenantId,mutationId:input.mutationId}}});
   if(receipt){if(receipt.claimId!==id||receipt.requestHash!==hash)throw fail('Mutation identity was reused');return {claim:visible,replayed:true};}
   const pricing=['submit','approve'].includes(input.action)?await quoteEmployeeClaim(actor,id):null;
-  if(pricing&&(pricing.version!==input.expectedVersion||pricing.quote.quoteHash!==input.quoteHash))throw fail('Refresh and review the current HRMS quotation before continuing');
+  // Built-in payroll prices the claim itself, so its messages never send people looking for HRMS.
+  const hrms=visible.connectionId===null?'':'HRMS ';
+  if(pricing&&(pricing.version!==input.expectedVersion||pricing.quote.quoteHash!==input.quoteHash))throw fail(`Refresh and review the current ${hrms}quotation before continuing`);
   const blocking=pricing?.quote.blockers.filter(b=>input.action==='submit'||!['submission_not_open','submission_deadline_expired'].includes(b.code));
-  if(pricing&&(!pricing.quote.submissionEnabled||blocking?.length))throw fail('HRMS claim submission is not ready; resolve quotation blockers first');
+  if(pricing&&(!pricing.quote.submissionEnabled||blocking?.length))throw fail(`${hrms?'HRMS claim':'Claim'} submission is not ready; resolve quotation blockers first`);
   return serializable(async tx=>{
     await tx.$queryRaw`SELECT id FROM "TravelClaim" WHERE id=${id} AND "tenantId"=${actor.tenantId} FOR UPDATE`;
     const claim=await tx.travelClaim.findFirst({where:{id,...await claimVisibility(actor,tx)}});
@@ -115,7 +117,7 @@ export async function decideTravelClaim(actor:AuthContext,id:string,input:Decisi
       } else {
         const revision=await tx.travelClaimRevision.findUnique({where:{tenantId_claimId_revision:{tenantId:actor.tenantId,claimId:id,revision:claim.revision}}});
         const submitted=revision?.snapshot as any;
-        if(!submitted||submitted.evidenceHash!==evidence.evidenceHash||submitted.quote?.quoteHash!==pricing.quote.quoteHash)throw fail('Evidence or HRMS pricing changed after submission; return the claim for a new revision');
+        if(!submitted||submitted.evidenceHash!==evidence.evidenceHash||submitted.quote?.quoteHash!==pricing.quote.quoteHash)throw fail(`Evidence or ${hrms}pricing changed after submission; return the claim for a new revision`);
       }
     }
     if(decision.state==='approved'&&claim.connectionId===null) {

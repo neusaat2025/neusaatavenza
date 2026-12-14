@@ -280,6 +280,12 @@ export interface PayrollInput {
    * "Minimum wage top-up" (Code on Wages: no employee below the minimum).
    */
   minimumWage?: number | null;
+  /**
+   * Income tax on one-off pay (approved 2026-12-14). Left out, the tax is taken
+   * in the month paid, as before. `history` is what earlier payslips of the
+   * financial year recorded (taxable one-off pay and the tax taken on it).
+   */
+  oneOffTax?: { mode: "at_once" | "spread"; monthsLeft: number; history: { taxable: number; taken: number } | null };
 }
 
 export const MINIMUM_WAGE_TOP_UP = "Minimum wage top-up";
@@ -425,9 +431,21 @@ export function calculatePayroll(input: PayrollInput) {
   // A one-off amount is taxed once, not as if it were paid twelve times.
   const variableBaseline = variable.taxableYearToDate === 0 ? baseTds : tds12(Math.max(0, annualGrossForTds + variable.taxableYearToDate));
   const oneOffTaxable = variable.incomeTax + topUp;
-  const variableTds = oneOffTaxable === 0
-    ? 0
-    : round2((tds12(Math.max(0, annualGrossForTds + variable.taxableYearToDate + oneOffTaxable)) - variableBaseline) * 12);
+  const spread = input.oneOffTax?.mode === "spread" ? input.oneOffTax : null;
+  let variableTds: number;
+  if (spread) {
+    // APPROVED CHANGE (2026-12-14), a company's choice: the year's extra tax on
+    // one-off pay, less what earlier payslips took, over the months left. Later
+    // months keep taking it with no one-off pay of their own.
+    const earlier = spread.history ? spread.history.taxable : variable.taxableYearToDate;
+    const due = (tds12(Math.max(0, annualGrossForTds + earlier + oneOffTaxable)) - baseTds) * 12;
+    const taken = spread.history ? spread.history.taken : (tds12(Math.max(0, annualGrossForTds + earlier)) - baseTds) * 12;
+    variableTds = round2(Math.max(0, due - taken) / Math.max(1, spread.monthsLeft));
+  } else {
+    variableTds = oneOffTaxable === 0
+      ? 0
+      : round2((tds12(Math.max(0, annualGrossForTds + variable.taxableYearToDate + oneOffTaxable)) - variableBaseline) * 12);
+  }
   const tds = Math.max(0, round2(baseTds + variableTds));
 
   const totalDeductions = round2(pf + esi + professionalTax + tds);
@@ -458,6 +476,8 @@ export function calculatePayroll(input: PayrollInput) {
     otherDeductions, totalDeductions: round2(totalDeductions + otherTotal), netSalary: finalNet,
     totalWorkingDays, daysWorked: payableDays, lossOfPayDays,
     otAmount, compOffDaysGranted: input.compOffDays,
+    /** Kept on the payslip, so later months can spread the tax (only when asked for). */
+    ...(input.oneOffTax ? { oneOffTax: { taxable: round2(oneOffTaxable), taken: variableTds } } : {}),
     periodStart: period.periodStartIso, periodEnd: period.periodEndIso, paymentDate: period.paymentDateIso,
     notes: input.notes || (useRecordedAttendance
       ? `Period: ${period.periodStartIso} → ${period.periodEndIso} | ` +
@@ -465,7 +485,8 @@ export function calculatePayroll(input: PayrollInput) {
         leaveNote +
         (otAmount > 0 ? ` | OT: ${otHours}h = ₹${otAmount}` : "") +
         (input.compOffDays > 0 ? ` | Comp-off: ${input.compOffDays} days` : "") +
-        (topUp > 0 ? ` | Minimum wage top-up: ₹${topUp}` : "")
+        (topUp > 0 ? ` | Minimum wage top-up: ₹${topUp}` : "") +
+        (spread && variableTds > 0 ? ` | Tax on one-off pay, spread: ₹${variableTds} this month` : "")
       : `Period: ${period.periodStartIso} → ${period.periodEndIso} | ` +
         `No attendance records found — full month assumed (${totalWorkingDays} calendar days)${leaveNote}`),
   };

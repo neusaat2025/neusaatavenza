@@ -5736,6 +5736,11 @@ enum HrPfWageBasis {
 
 /// HRMS "payroll_cycle", "statutory_rules" and the payroll approver. The
 /// working week is in HrLeaveSettings. No row means these defaults.
+enum HrOneOffTax {
+  at_once
+  spread
+}
+
 model HrPayrollSettings {
   tenantId           String           @id
   /// Off: the calendar month. On: the day after the cut-off to the next cut-off.
@@ -5767,6 +5772,8 @@ model HrPayrollSettings {
   taxApproverId      String?
   /// Attach the payslip PDF to the employee's "paid" email, locked with employee ID + date of birth. Off unless the company turns it on.
   emailPayslipPdf    Boolean          @default(false)
+  /// Income tax on one-off pay (incentives, claims, top-ups): all in the month paid, or spread over the rest of the financial year.
+  oneOffTax          HrOneOffTax      @default(at_once)
   /// What PF is worked out on: basic (as in HRMS) or wages under the Code on Social Security, with the 50% rule. The company's choice.
   pfWageBasis        HrPfWageBasis    @default(basic)
   updatedById        String?

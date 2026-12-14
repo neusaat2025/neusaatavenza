@@ -268,3 +268,40 @@ describe("commission-based pay (2026-12-14)", () => {
     expect(pay(presentExcept({}), { components: smallBasic, statutory: code, variable: incentive(15000, { incomeTax: true, pf: true, esi: true, professionalTax: true }) }).pfWages).toBe(15000);
   });
 });
+
+describe("tax on one-off pay: at once or spread (2026-12-14)", () => {
+  // ₹1.5 lakh a month, so tax applies; a ₹2 lakh incentive in June (10 months left in the year).
+  const salary = [{ component_code: "BASIC", component_name: "Basic", component_type: "earning", amount: "150000.00" }];
+  const bonus = { ...NO_VARIABLE_PAYMENTS, total: 200000, incomeTax: 200000, lines: { "Sales incentive": 200000 }, incentive: 200000 };
+  const base = pay(presentExcept({}), { components: salary });
+  const atOnce = pay(presentExcept({}), { components: salary, variable: bonus, oneOffTax: { mode: "at_once", monthsLeft: 10, history: { taxable: 0, taken: 0 } } });
+  const extra = Math.round((atOnce.tds - base.tds) * 100) / 100;
+
+  it("takes it all in the month paid by default, exactly as before, and records what it took", () => {
+    expect(extra).toBeGreaterThan(0);
+    const before = pay(presentExcept({}), { components: salary, variable: bonus });
+    expect(atOnce.tds).toBe(before.tds);
+    expect(atOnce.oneOffTax).toEqual({ taxable: 200000, taken: extra });
+    expect(before).not.toHaveProperty("oneOffTax");
+  });
+
+  it("spreads it over the months left in the financial year", () => {
+    const spread = pay(presentExcept({}), { components: salary, variable: bonus, oneOffTax: { mode: "spread", monthsLeft: 10, history: { taxable: 0, taken: 0 } } });
+    expect(spread.tds).toBe(Math.round((base.tds + extra / 10) * 100) / 100);
+    expect(spread.oneOffTax!.taken).toBe(Math.round((extra / 10) * 100) / 100);
+  });
+
+  it("keeps taking the rest in later months with no one-off pay, and finishes by March", () => {
+    // July: 9 months left, one tenth already taken.
+    const july = pay(presentExcept({}), { components: salary, oneOffTax: { mode: "spread", monthsLeft: 9, history: { taxable: 200000, taken: extra / 10 } } });
+    expect(july.tds).toBe(Math.round((base.tds + (extra - extra / 10) / 9) * 100) / 100);
+    // March: whatever is left.
+    const march = pay(presentExcept({}), { components: salary, oneOffTax: { mode: "spread", monthsLeft: 1, history: { taxable: 200000, taken: extra - 500 } } });
+    expect(march.tds).toBe(Math.round((base.tds + 500) * 100) / 100);
+  });
+
+  it("never gives tax back when more was taken earlier, for example before a switch", () => {
+    const after = pay(presentExcept({}), { components: salary, oneOffTax: { mode: "spread", monthsLeft: 5, history: { taxable: 200000, taken: extra + 1000 } } });
+    expect(after.tds).toBe(base.tds);
+  });
+});

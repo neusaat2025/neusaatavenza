@@ -102,6 +102,7 @@ async function generateOne(actor: AuthContext, userId: string, company: Company,
     }
     // Approved travel claims and expenses for this month.
     const pay = await variableFor(tx, tenantId, userId, period.month, period.year);
+    const oneOffTax = { mode: settings.oneOffTax, monthsLeft: monthsLeftInYear(period.month), history: await oneOffHistory(tx, tenantId, userId, period.month, period.year) };
     let slip;
     try {
       slip = calculatePayroll({
@@ -110,16 +111,17 @@ async function generateOne(actor: AuthContext, userId: string, company: Company,
         alwaysUseAttendance: data.fieldStaff, statutory: settings.statutory, overtime: data.overtime, compOffDays: data.compOffDays,
         variable: pay.variable, tax: await taxFor(tx, tenantId, userId, period.month, period.year, company.regimes),
         minimumWage: person.payBasis === "commission" ? Number(person.minimumMonthlyWage) : null,
+        oneOffTax,
       });
     } catch (e) {
       if (e instanceof PayrollCalculationError) throw new HrError(409, "CANNOT_CALCULATE", e.message);
       throw e;
     }
 
-    const { month: m, year: y, compOffDaysGranted, periodStart, periodEnd, paymentDate, ...amounts } = slip;
+    const { month: m, year: y, compOffDaysGranted, periodStart, periodEnd, paymentDate, oneOffTax: oneOffTaken, ...amounts } = slip;
     const values = {
       ...amounts, compOffDays: compOffDaysGranted, periodStart: toDate(periodStart), periodEnd: toDate(periodEnd), paymentDate: toDate(paymentDate),
-      sourceHash: data.sourceHash, source: { workingDays, overtime: data.overtime, statutory: statutoryKey(settings.statutory), payLines: pay.fingerprint },
+      sourceHash: data.sourceHash, source: { workingDays, overtime: data.overtime, statutory: statutoryKey(settings), payLines: pay.fingerprint, oneOffTax: oneOffTaken },
       status: "generated" as const, generatedById: sub, generatedAt: new Date(),
       reviewedById: null, reviewedAt: null, approvedById: null, approvedAt: null, paidAt: null,
     };
@@ -220,15 +222,41 @@ const APPROVED: HrPayrollStatus[] = ["processed", "paid"];
 const EMPTY_LINES = lineFingerprint([]);
 
 /** The PF and ESI settings a payslip was worked out with, in a fixed order so two can be compared. */
-function statutoryKey(r: PaySettings["statutory"]) {
-  const { pf, esi } = r;
-  return [pf.enabled, pf.employeeRate, pf.employerRate, pf.ceilingBasic, pf.wageBasis ?? "basic", esi.enabled, esi.employeeRate, esi.employerRate, esi.grossThreshold].join("|");
+/** The settings a payslip was made with. Spreading tax is added only when chosen, so earlier payslips still match. */
+function statutoryKey(settings: Pick<PaySettings, "statutory" | "oneOffTax">) {
+  const { pf, esi } = settings.statutory;
+  return [pf.enabled, pf.employeeRate, pf.employerRate, pf.ceilingBasic, pf.wageBasis ?? "basic", esi.enabled, esi.employeeRate, esi.employerRate, esi.grossThreshold]
+    .join("|") + (settings.oneOffTax === "spread" ? "|tax:spread" : "");
+}
+
+/** Months left in the financial year (April to March), this one included: 12 in April, 1 in March. */
+export const monthsLeftInYear = (month: number) => (month >= 4 ? 16 - month : 4 - month);
+
+/**
+ * One-off pay and the tax taken on it in this financial year's earlier
+ * approved or paid payslips. Null when one of them was made before payslips
+ * recorded it: the calculation then assumes that tax was taken in full.
+ */
+async function oneOffHistory(tx: Tx, tenantId: string, userId: string, month: number, year: number) {
+  const fyStart = month >= 4 ? year * 12 + 3 : (year - 1) * 12 + 3;
+  const here = year * 12 + month - 1;
+  const slips = await tx.hrPayroll.findMany({ where: { tenantId, userId, status: { in: ["processed", "paid"] }, year: { in: [Math.floor(fyStart / 12), Math.floor(fyStart / 12) + 1] } }, select: { month: true, year: true, source: true } });
+  let taxable = 0, taken = 0;
+  for (const p of slips) {
+    const at = p.year * 12 + p.month - 1;
+    if (at < fyStart || at >= here) continue;
+    const kept = (p.source as { oneOffTax?: { taxable: number; taken: number } }).oneOffTax;
+    if (!kept) return null;
+    taxable += kept.taxable;
+    taken += kept.taken;
+  }
+  return { taxable: Math.round(taxable * 100) / 100, taken: Math.round(taken * 100) / 100 };
 }
 
 /** Attendance, leave, holidays and overtime are still what the payslip used. HRMS checked this for field staff only. */
 async function assertUnchanged(tx: Tx, tenantId: string, rows: HrPayroll[]) {
   // The PF and ESI settings too (2026-12-12). Payslips made before then did not keep them.
-  const now = statutoryKey((await loadPaySettings(tx, tenantId)).statutory);
+  const now = statutoryKey(await loadPaySettings(tx, tenantId));
   const stale = rows.filter((r) => { const kept = (r.source as { statutory?: string }).statutory; return kept !== undefined && kept !== now; });
   if (stale.length) {
     const names = new Map((await tx.user.findMany({ where: { tenantId, id: { in: stale.map((r) => r.userId) } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));

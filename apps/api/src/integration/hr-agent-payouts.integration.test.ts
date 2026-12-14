@@ -36,6 +36,7 @@ describe.skipIf(!url)("Commission agents (real database)", async () => {
   const { setEmployeeCtc } = await import("../services/hr/payroll/ctc.service.js");
   const { tenantToday, applyForLeave } = await import("../services/hr/leave.service.js");
   const { encryptPii } = await import("../lib/pii.js");
+  const { decideExpense } = await import("../services/payroll/expense-approval.js");
 
   const app = Fastify();
   await app.register(cookie);
@@ -206,6 +207,22 @@ describe.skipIf(!url)("Commission agents (real database)", async () => {
     expect(await agentRow(later.id)).toMatchObject({ section: "393(1)" });
     expect([Number((await agentRow(later.id)).tdsRate), Number((await agentRow(later.id)).tds)]).toEqual([1, 0]);
     expect(Number((await agentRow(payoutIds.second!)).tds)).toBe(500);
+  });
+
+  it("pays an agent's approved expenses separately, never in a payslip, even when the company pays claims in payslips", async () => {
+    const view = await ok(call("admin", "POST", "/hr-payroll/expense-pay/defaults"));
+    const meals = view.mappings.find((m: { source: string }) => m.source === "expense:meals");
+    await ok(call("admin", "PUT", "/hr-payroll/expense-pay/mappings", { source: "expense:meals", componentId: meals.componentId, outsidePayroll: false, treatment: { incomeTax: false, pf: false, esi: false, professionalTax: false }, notes: null, confirmed: true }));
+    await ok(call("admin", "PUT", "/hr-payroll/expense-pay/settings", { payoutMode: "payslip" }));
+    const e = await prisma.expense.create({ data: { tenantId: s.t, repId: ids.agent!, category: "meals", amount: 640, date: new Date(`${today}T00:00:00Z`), status: "pending", currentApproverId: ids.admin } });
+    await decideExpense(actor("admin"), e.id, "approved");
+    expect(await prisma.hrPayLine.findMany({ where: { sourceId: e.id } })).toMatchObject([{ state: "allocated", targetMonth: null, userId: ids.agent }]);
+    const waiting = await ok(call("admin", "GET", "/hr-payroll/expense-pay/payouts"));
+    expect(waiting.items.map((i: { sourceId: string }) => i.sourceId)).toContain(e.id);
+    // Switching the company to payslips again leaves it with separate payments.
+    await ok(call("admin", "PUT", "/hr-payroll/expense-pay/settings", { payoutMode: "separate" }));
+    await ok(call("admin", "PUT", "/hr-payroll/expense-pay/settings", { payoutMode: "payslip" }));
+    expect((await prisma.hrPayLine.findFirstOrThrow({ where: { sourceId: e.id } })).targetMonth).toBeNull();
   });
 
   it("keeps someone an agent while payouts are waiting", async () => {

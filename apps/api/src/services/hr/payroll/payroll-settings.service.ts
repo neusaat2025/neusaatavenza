@@ -24,15 +24,15 @@ const cycle = z.object({
 const pf = z.object({ enabled: z.boolean(), employeeRate: rate, employerRate: rate, ceilingBasic: limit, wageBasis: z.nativeEnum(HrPfWageBasis).optional() }).strict();
 const esi = z.object({ enabled: z.boolean(), employeeRate: rate, employerRate: rate, grossThreshold: limit }).strict();
 export const SavePayrollSettings = z
-  .object({ cycle, pf, esi, approverId: z.string().min(1).max(64).nullable(), emailPayslipPdf: z.boolean() })
+  .object({ cycle, pf, esi, approverId: z.string().min(1).max(64).nullable(), emailPayslipPdf: z.boolean(), oneOffTax: z.enum(["at_once", "spread"]) })
   .partial().strict();
 
 type Db = Pick<typeof prisma, "hrPayrollSettings">;
-export interface PaySettings { cycle: PayrollCycle; statutory: StatutoryRules; approverId: string | null; emailPayslipPdf: boolean }
+export interface PaySettings { cycle: PayrollCycle; statutory: StatutoryRules; approverId: string | null; emailPayslipPdf: boolean; oneOffTax: "at_once" | "spread" }
 
 const read = (s: HrPayrollSettings | null): PaySettings => !s ? {
   cycle: { enabled: false, cutoffDay: 25, paymentDayRule: "last_working_day", paymentFixedDay: 1, paymentOffsetDays: 5 },
-  statutory: { ...structuredClone(DEFAULT_STATUTORY_RULES), pf: { ...DEFAULT_STATUTORY_RULES.pf, wageBasis: "basic" } }, approverId: null, emailPayslipPdf: false,
+  statutory: { ...structuredClone(DEFAULT_STATUTORY_RULES), pf: { ...DEFAULT_STATUTORY_RULES.pf, wageBasis: "basic" } }, approverId: null, emailPayslipPdf: false, oneOffTax: "at_once",
 } : {
   cycle: {
     enabled: s.customCycle, cutoffDay: s.cutoffDay, paymentDayRule: s.paymentDayRule, paymentFixedDay: s.paymentFixedDay, paymentOffsetDays: s.paymentOffsetDays,
@@ -43,6 +43,7 @@ const read = (s: HrPayrollSettings | null): PaySettings => !s ? {
   },
   approverId: s.approverId,
   emailPayslipPdf: s.emailPayslipPdf,
+  oneOffTax: s.oneOffTax,
 };
 
 export const loadPaySettings = async (db: Db, tenantId: string) => read(await db.hrPayrollSettings.findUnique({ where: { tenantId } }));
@@ -68,6 +69,7 @@ export async function getPayrollSettings(actor: AuthContext) {
     cycle: settings.cycle, ...settings.statutory, canApprove: canApprovePayroll(actor, settings),
     approver: approver && { id: approver.id, name: approver.name, active: approver.accountStatus === "ACTIVE" },
     emailPayslipPdf: settings.emailPayslipPdf,
+    oneOffTax: settings.oneOffTax,
     withoutBirthDate: withoutBirthDate.map((p) => ({ id: p.userId, name: p.user.name, employeeCode: p.employeeCode })),
     // Without an active financial year with slabs, income tax falls back to the built-in 2025-26 new regime.
     taxSetUp: !!(await activeRegimes(prisma, tenantId))?.some((r) => r.slabs?.length),
@@ -98,6 +100,7 @@ export async function savePayrollSettings(actor: AuthContext, input: z.output<ty
       ...(input.esi && { esiEnabled: input.esi.enabled, esiEmployeeRate: input.esi.employeeRate, esiEmployerRate: input.esi.employerRate, esiGrossThreshold: input.esi.grossThreshold }),
       ...(input.approverId !== undefined && { approverId: input.approverId }),
       ...(input.emailPayslipPdf !== undefined && { emailPayslipPdf: input.emailPayslipPdf }),
+      ...(input.oneOffTax !== undefined && { oneOffTax: input.oneOffTax }),
       updatedById: sub,
     };
     await tx.hrPayrollSettings.upsert({ where: { tenantId }, create: { tenantId, ...data }, update: data });

@@ -261,6 +261,9 @@ async function mappingFor(tx: Tx, tenantId: string, source: string): Promise<Map
 /** The pay month for a line, or null to pay it separately. */
 async function targetFor(tx: Tx, tenantId: string, userId: string, approvedOn: string, state: ExpensePayState, outside: boolean) {
   if (outside || state.payoutMode !== "payslip") return { month: null, year: null, reason: null };
+  // A commission agent has no payslip: their claims and expenses are paid separately.
+  const basis = await tx.employeeProfile.findFirst({ where: { tenantId, userId }, select: { payBasis: true } });
+  if (basis?.payBasis === "agent") return { month: null, year: null, reason: null };
   const [settings, today, payrolls] = await Promise.all([
     loadPaySettings(tx, tenantId), tenantToday(tx, tenantId),
     tx.hrPayroll.findMany({ where: { tenantId, userId }, select: { month: true, year: true, status: true } }),

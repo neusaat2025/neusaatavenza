@@ -77,6 +77,8 @@ export interface PayrollSettings extends StatutoryRules {
   canApprove: boolean; approver: { id: string; name: string; active: boolean } | null;
   /** Attach the payslip PDF, locked, to the employee's "paid" email. */
   emailPayslipPdf: boolean;
+  /** Income tax on one-off pay (incentives, claims, top-ups): all in the month paid, or spread over the rest of the financial year. */
+  oneOffTax?: "at_once" | "spread";
   /** With the PDF emailed: active people with no date of birth, who get no PDF. */
   withoutBirthDate: Array<{ id: string; name: string; employeeCode: string }>;
   /** False until the company has an active financial year with tax slabs; TDS then uses the built-in 2025-26 new regime. */

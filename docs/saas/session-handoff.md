@@ -316,3 +316,12 @@ A client asked how HR and payroll work for people paid on incentive or commissio
   - Farhan Qureshi (farhan@demo.avenza.test) is a commission agent with a PAN and bank, on Amit's Headquarters, and has no tour plans.
   - Incentive treatment is confirmed. "Monthly sales commission" (last month): Ravi ₹4,500 and Amit ₹6,000 wait for this month's payslip, Priya ₹3,800 waits for approval, Farhan ₹12,000 waits with TDS ₹540.
   - "Quarterly growth bonus" (last quarter): Ravi ₹8,000 without ESI; Farhan ₹15,000 paid, no TDS.
+
+## Tax on one-off pay, and agents' claims (2026-12-14)
+
+- **Setting:** `HrPayrollSettings.oneOffTax` (`at_once` default | `spread`), migration `20261214180000_one_off_tax`, on the Payroll › Settings tab.
+  - `at_once` is the old calculation, unchanged: the month with the one-off takes all its extra tax.
+  - `spread` (APPROVED CHANGE in `payroll-calculation.ts`): the year's extra tax on one-off pay (incentives, taxable claims, top-ups), less what earlier payslips took, is divided by the months left to March. Later months keep taking it.
+  - Every payslip now records `source.oneOffTax {taxable, taken}`. When an earlier payslip of the year has none, the tax on earlier one-offs counts as already taken.
+  - Spread is part of the payslip's settings key, so generated payslips need generating again after a switch (`SETTINGS_CHANGED`).
+- **Agents' claims:** an agent's approved travel claims and expenses are always paid separately (`targetFor`), even in payslip mode. They wait in Claims & Incentive Pay › Payments (bank sheet and Mark paid), with no TDS. Commission TDS is only on incentive payouts.

@@ -172,7 +172,7 @@ describe.skipIf(!url)("Payroll (real database)", async () => {
       pf: { enabled: true, employeeRate: 12, employerRate: 12, ceilingBasic: 15000, wageBasis: "basic" }, // HRMS: PF on basic, unless the company chooses the Code
       esi: { enabled: true, employeeRate: 0.75, employerRate: 3.25, grossThreshold: 21000 },
       approver: null, canApprove: false,
-      emailPayslipPdf: false, withoutBirthDate: [], // the PDF is emailed only if the company turns it on
+      emailPayslipPdf: false, oneOffTax: "at_once", withoutBirthDate: [], // the PDF is emailed only if the company turns it on
       taxSetUp: false, // no financial year yet: payroll would use the built-in slabs, so the screen warns
     });
     const { ensureCurrentFinancialYear } = await import("../services/hr/payroll/tax.service.js");

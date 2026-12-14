@@ -18,3 +18,11 @@ describe("payroll settings: emailed payslip PDF", () => {
     expect(source).toContain("saved.withoutBirthDate");
   });
 });
+
+describe("payroll settings: tax on one-off pay (2026-12-14)", () => {
+  it("offers at once or spread and saves it with the other settings", () => {
+    expect(source).toMatch(/checked=\{form\.oneOffTax === value\}/);
+    expect(source).toMatch(/oneOffTax: form\.oneOffTax/);
+    expect(source).toContain("Spread over the rest of the financial year");
+  });
+});

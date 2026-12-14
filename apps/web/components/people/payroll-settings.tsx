@@ -18,7 +18,7 @@ export function PayrollSettingsTab() {
   return q.data ? <SettingsForm key={JSON.stringify(q.data)} saved={q.data} /> : <Loading />;
 }
 
-type Form = Pick<PayrollSettings, "cycle" | "pf" | "esi" | "emailPayslipPdf"> & { approverId: string };
+type Form = Pick<PayrollSettings, "cycle" | "pf" | "esi" | "emailPayslipPdf"> & { approverId: string; oneOffTax: "at_once" | "spread" };
 
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 
@@ -29,7 +29,7 @@ function SettingsForm({ saved }: { saved: PayrollSettings }) {
   const full = usePermStore((s) => s.can("hr_payroll", "full"));
   // Admins only, as the API: these choose who approves pay.
   const canSave = full && (me?.role === "admin" || me?.role === "super_admin");
-  const start: Form = { cycle: saved.cycle, pf: saved.pf, esi: saved.esi, approverId: saved.approver?.id ?? "", emailPayslipPdf: saved.emailPayslipPdf ?? false };
+  const start: Form = { cycle: saved.cycle, pf: saved.pf, esi: saved.esi, approverId: saved.approver?.id ?? "", emailPayslipPdf: saved.emailPayslipPdf ?? false, oneOffTax: saved.oneOffTax ?? "at_once" };
   const [form, setForm] = useState<Form>(start);
   const [search, setSearch] = useState("");
   const people = useQuery({
@@ -39,7 +39,7 @@ function SettingsForm({ saved }: { saved: PayrollSettings }) {
   const dirty = JSON.stringify(form) !== JSON.stringify(start);
   const cycleChanged = JSON.stringify(form.cycle) !== JSON.stringify(saved.cycle);
   const save = useMutation({
-    mutationFn: () => payroll.saveSettings({ cycle: form.cycle, pf: form.pf, esi: form.esi, approverId: form.approverId || null, emailPayslipPdf: form.emailPayslipPdf }),
+    mutationFn: () => payroll.saveSettings({ cycle: form.cycle, pf: form.pf, esi: form.esi, approverId: form.approverId || null, emailPayslipPdf: form.emailPayslipPdf, oneOffTax: form.oneOffTax }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["payroll"] }); toast({ title: "Payroll settings saved", tone: "success" }); },
   });
   const num = (v: string) => (v === "" ? 0 : Number(v));
@@ -157,6 +157,23 @@ function SettingsForm({ saved }: { saved: PayrollSettings }) {
             </Field>
           </div>
           {saved.approver && !saved.approver.active && <div className="pr-alert pr-alert-warning text-sm">{saved.approver.name} can no longer sign in. Choose somebody else.</div>}
+        </section>
+
+        <section className="pr-panel space-y-4 p-5" aria-label="Tax on one-off pay">
+          <h2 className="text-base font-semibold">Tax on one-off pay</h2>
+          <p className="text-sm" style={muted}>
+            Incentives, commission, taxable claims and minimum wage top-ups add to the year&apos;s income, so they add income tax. Choose when that extra tax is taken.
+          </p>
+          {([
+            ["at_once", "All in the month it is paid", "The month with the incentive takes all of its tax, so that month's take-home is lower. Later months are unchanged."],
+            ["spread", "Spread over the rest of the financial year", "The extra tax is shared equally over the months left until March, so take-home drops a little each month. Paid in March, it is all taken in March."],
+          ] as const).map(([value, label, hint]) => (
+            <label key={value} className="flex items-start gap-3 text-sm">
+              <input type="radio" name="oneOffTax" className="mt-1" checked={form.oneOffTax === value} onChange={() => setForm((f) => ({ ...f, oneOffTax: value }))} />
+              <span><span className="font-medium">{label}</span><span className="block text-xs" style={muted}>{hint}</span></span>
+            </label>
+          ))}
+          <p className="text-xs" style={muted}>Payslips already generated must be generated again after a change. Approved and paid payslips keep what they took; spreading counts it.</p>
         </section>
 
         <section className="pr-panel space-y-4 p-5" aria-label="Payslip email">

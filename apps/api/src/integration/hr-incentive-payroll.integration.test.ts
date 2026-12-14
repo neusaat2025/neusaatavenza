@@ -184,6 +184,17 @@ describe.skipIf(!url)("Incentives in payroll (real database)", async () => {
     expect(mine.payouts.find((x) => x.id === ids.monthly)?.payment).toMatchObject({ state: "paid" });
   });
 
+  it("records the one-off pay and its tax on the payslip, and can spread that tax instead", async () => {
+    const slip = await prisma.hrPayroll.findUniqueOrThrow({ where: { id: slipId } });
+    // ₹3,000 incentive and ₹4,000 top-up are taxable one-off pay; at this salary no tax is due.
+    expect((slip.source as { oneOffTax?: unknown }).oneOffTax).toEqual({ taxable: 7000, taken: 0 });
+    expect((await ok(call("admin", "GET", "/hr-payroll/settings"))).oneOffTax).toBe("at_once");
+    expect(await code(call("admin", "PUT", "/hr-payroll/settings", { oneOffTax: "monthly" }))).toBe("400 INVALID_INPUT");
+    await ok(call("admin", "PUT", "/hr-payroll/settings", { oneOffTax: "spread" }));
+    expect((await ok(call("admin", "GET", "/hr-payroll/settings"))).oneOffTax).toBe("spread");
+    await ok(call("admin", "PUT", "/hr-payroll/settings", { oneOffTax: "at_once" }));
+  });
+
   it("pays a quarterly payout separately, without ESI, in both places at once", async () => {
     await ok(call("admin", "PUT", "/hr-payroll/expense-pay/settings", { payoutMode: "separate" }));
     await ok(mapping("incentive:periodic", ids.inc!, { incomeTax: true, pf: false, esi: false, professionalTax: true }));

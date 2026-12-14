@@ -233,6 +233,15 @@ export const DEFAULT_STATUTORY_RULES: StatutoryRules = {
 export interface VariablePayments {
   total: number; incomeTax: number; taxableYearToDate: number; pf: number; esi: number; professionalTax: number;
   lines: Record<string, number>;
+  /**
+   * Incentive and commission not ticked for PF: remuneration the Code on Wages
+   * excludes from wages, so it counts in the total for the 50% rule, and it
+   * counts toward a commission-based person's minimum wage. Reimbursements are
+   * never in it.
+   */
+  remuneration?: number;
+  /** All incentive and commission, PF ticked or not: it counts toward a commission-based person's minimum wage. */
+  incentive?: number;
 }
 export const NO_VARIABLE_PAYMENTS: VariablePayments = { total: 0, incomeTax: 0, taxableYearToDate: 0, pf: 0, esi: 0, professionalTax: 0, lines: {} };
 
@@ -265,7 +274,15 @@ export interface PayrollInput {
   compOffDays: number;
   variable: VariablePayments;
   tax: TaxSettings;
+  /**
+   * Commission-based people only: the month's minimum wage, before pro-rating
+   * by paid days. When fixed pay and incentives fall short, the gap is paid as
+   * "Minimum wage top-up" (Code on Wages: no employee below the minimum).
+   */
+  minimumWage?: number | null;
 }
+
+export const MINIMUM_WAGE_TOP_UP = "Minimum wage top-up";
 
 /** Worked out by payroll itself, so the amounts on the salary are not taken as well. */
 const CALCULATED_DEDUCTIONS = new Set(["PF", "ESI", "PTAX", "TDS"]);
@@ -363,26 +380,35 @@ export function calculatePayroll(input: PayrollInput) {
   }
   const fixedGross = round2(proRatedBasic + proRatedHra + proRatedTotalAllowances);
   for (const [label, amount] of Object.entries(variable.lines)) proRatedAllowances[label] = round2((proRatedAllowances[label] ?? 0) + amount);
-  const grossSalary = round2(fixedGross + variable.total);
+  // APPROVED CHANGE (2026-12-14): commission-based people are topped up to the
+  // minimum wage for the days paid. HRMS had no such floor. The top-up is pay
+  // for work, so PF, ESI and PT count it; income tax takes it once.
+  const remuneration = Math.max(0, variable.remuneration ?? 0);
+  const minimumForDays = input.minimumWage && input.minimumWage > 0 ? round2(input.minimumWage * ratio) : 0;
+  const topUp = Math.max(0, round2(minimumForDays - fixedGross - Math.max(0, variable.incentive ?? variable.remuneration ?? 0)));
+  if (topUp > 0) proRatedAllowances[MINIMUM_WAGE_TOP_UP] = topUp;
+  const grossSalary = round2(fixedGross + variable.total + topUp);
   if (grossSalary < 0) throw new PayrollCalculationError("The approved adjustment exceeds this cycle earnings; select another HR-approved adjustment cycle");
 
   // 6. Statutory deductions
   const pfRule = input.statutory.pf;
   const esiRule = input.statutory.esi;
   // APPROVED CHANGE (2026-12-12): a company may choose PF on wages under the Code; HRMS took basic only.
+  // APPROVED CHANGE (2026-12-14): under the Code, incentive and commission are
+  // excluded remuneration, so they join the total the 50% rule looks at.
   const pfWages = pfRule.wageBasis === "code"
-    ? codeWages(round2(proRatedBasic + (hraIsWages ? proRatedHra : 0) + [...wageAllowances].reduce((sum, k) => sum + (proRatedAllowances[k] ?? 0), 0)), fixedGross)
-    : proRatedBasic;
+    ? codeWages(round2(proRatedBasic + (hraIsWages ? proRatedHra : 0) + [...wageAllowances].reduce((sum, k) => sum + (proRatedAllowances[k] ?? 0), 0) + topUp), round2(fixedGross + topUp + remuneration))
+    : round2(proRatedBasic + topUp);
   const pfBase = Math.max(0, Math.min(pfWages + variable.pf, pfRule.ceilingBasic));
   const pf = pfRule.enabled ? round2(pfBase * (pfRule.employeeRate / 100)) : 0;
-  const esiBase = Math.max(0, round2(fixedGross + variable.esi));
+  const esiBase = Math.max(0, round2(fixedGross + variable.esi + topUp));
   const esi = esiRule.enabled && esiBase <= esiRule.grossThreshold ? round2(esiBase * (esiRule.employeeRate / 100)) : 0;
   // APPROVED CHANGE (2026-12-06): PT is the state's monthly slab amount, so the
   // salary's PT is taken in full in any month with pay. HRMS reduced it by the
   // paid-days ratio (200 became 183.33 with 2.5 unpaid days).
   const professionalTax = ctcProfessionalTax !== null
-    ? (fixedGross + variable.professionalTax > 0 ? round2(ctcProfessionalTax) : 0)
-    : calculateProfessionalTax(Math.max(0, fixedGross + variable.professionalTax));
+    ? (fixedGross + variable.professionalTax + topUp > 0 ? round2(ctcProfessionalTax) : 0)
+    : calculateProfessionalTax(Math.max(0, fixedGross + variable.professionalTax + topUp));
 
   // 6b. Overtime, before income tax because it is taxable
   const hourlyRate = scheduledWorkingDays > 0 ? ctcGross / (scheduledWorkingDays * 8) : 0;
@@ -398,9 +424,10 @@ export function calculatePayroll(input: PayrollInput) {
   const baseTds = tds12(annualGrossForTds);
   // A one-off amount is taxed once, not as if it were paid twelve times.
   const variableBaseline = variable.taxableYearToDate === 0 ? baseTds : tds12(Math.max(0, annualGrossForTds + variable.taxableYearToDate));
-  const variableTds = variable.incomeTax === 0
+  const oneOffTaxable = variable.incomeTax + topUp;
+  const variableTds = oneOffTaxable === 0
     ? 0
-    : round2((tds12(Math.max(0, annualGrossForTds + variable.taxableYearToDate + variable.incomeTax)) - variableBaseline) * 12);
+    : round2((tds12(Math.max(0, annualGrossForTds + variable.taxableYearToDate + oneOffTaxable)) - variableBaseline) * 12);
   const tds = Math.max(0, round2(baseTds + variableTds));
 
   const totalDeductions = round2(pf + esi + professionalTax + tds);
@@ -437,7 +464,8 @@ export function calculatePayroll(input: PayrollInput) {
         `Attendance: ${presentDays}P + ${halfDays}H + ${leaveDays}L + ${weekOffDays} week-offs + ${holidayCount} holidays = ${payableDays} payable / ${totalWorkingDays} calendar days` +
         leaveNote +
         (otAmount > 0 ? ` | OT: ${otHours}h = ₹${otAmount}` : "") +
-        (input.compOffDays > 0 ? ` | Comp-off: ${input.compOffDays} days` : "")
+        (input.compOffDays > 0 ? ` | Comp-off: ${input.compOffDays} days` : "") +
+        (topUp > 0 ? ` | Minimum wage top-up: ₹${topUp}` : "")
       : `Period: ${period.periodStartIso} → ${period.periodEndIso} | ` +
         `No attendance records found — full month assumed (${totalWorkingDays} calendar days)${leaveNote}`),
   };

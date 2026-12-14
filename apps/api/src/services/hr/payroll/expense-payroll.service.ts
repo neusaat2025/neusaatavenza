@@ -32,6 +32,10 @@ export const MAPPING_SOURCES = [
   { source: "mileage", label: "Travel by km" },
   { source: "daily_allowance", label: "Daily allowance (per field day)" },
   ...EXPENSE_CATEGORY_CATALOGUE.map((c) => ({ source: `expense:${c.code}`, label: `Expense: ${c.label}` })),
+  // Incentive and commission payouts. Split by how often they are paid because
+  // ESI counts pay at intervals of two months or less as wages, and not longer.
+  { source: "incentive:monthly", label: "Incentive or commission, monthly schemes" },
+  { source: "incentive:periodic", label: "Incentive, quarterly or yearly schemes" },
 ] as const;
 const SOURCE_KEYS = new Set<string>(MAPPING_SOURCES.map((s) => s.source));
 const labelOf = (source: string) => MAPPING_SOURCES.find((s) => s.source === source)?.label ?? source;
@@ -44,14 +48,27 @@ export const HOLD_TEXT: Record<string, string> = {
   no_employee_record: "The person has no HR employee record.",
   no_open_month: "No open payroll month was found.",
   unknown_category: "The expense category is not one payroll knows.",
+  agent: "The person is a commission agent, paid outside payroll.",
 };
 
-/** Defaults offered by "Set up defaults": reimbursements, not wages. */
-const DEFAULT_COMPONENTS = [
+/**
+ * Defaults offered by "Set up defaults". Reimbursements are not wages. An
+ * incentive is taxable pay; the ticks suggested for it follow the research in
+ * the 2026-12-14 plan (ESI on monthly pay only, PF left to the 50% rule), and
+ * stay unconfirmed until HR confirms them with the CA.
+ */
+const DEFAULT_COMPONENTS: ReadonlyArray<{ code: string; name: string; sources: readonly string[]; taxable?: boolean; treatment?: Record<string, Treatment> }> = [
   { code: "MILEAGE", name: "Travel reimbursement (km)", sources: ["mileage"] },
   { code: "DA", name: "Daily allowance", sources: ["daily_allowance", "expense:daily_allowance"] },
   { code: "EXP_REIMB", name: "Expense reimbursement", sources: EXPENSE_CATEGORY_CATALOGUE.filter((c) => c.code !== "daily_allowance").map((c) => `expense:${c.code}`) },
-] as const;
+  {
+    code: "INCENTIVE", name: "Sales incentive", sources: ["incentive:monthly", "incentive:periodic"], taxable: true,
+    treatment: {
+      "incentive:monthly": { incomeTax: true, pf: false, esi: true, professionalTax: true },
+      "incentive:periodic": { incomeTax: true, pf: false, esi: false, professionalTax: true },
+    },
+  },
+];
 
 /* --------------------------------------------------------------- settings */
 
@@ -215,11 +232,11 @@ export async function setUpExpensePayDefaults(actor: AuthContext) {
       let c = have.find((h) => h.code === d.code) ?? null;
       if (c && !c.variable) continue; // A salary component with that code: leave it, HR maps by hand.
       c ??= await tx.hrCtcComponent.create({
-        data: { tenantId, code: d.code, name: d.name, type: "earning", calculationType: "fixed", isTaxable: false, codeWages: false, variable: true, displayOrder: order += 10 },
+        data: { tenantId, code: d.code, name: d.name, type: "earning", calculationType: "fixed", isTaxable: d.taxable ?? false, codeWages: false, variable: true, displayOrder: order += 10 },
       });
       for (const source of d.sources) {
         const exists = await tx.hrPayMapping.findUnique({ where: { tenantId_source: { tenantId, source } } });
-        if (!exists) await tx.hrPayMapping.create({ data: { tenantId, source, componentId: c.id, treatment: NO_TREATMENT, confirmed: false } });
+        if (!exists) await tx.hrPayMapping.create({ data: { tenantId, source, componentId: c.id, treatment: d.treatment?.[source] ?? NO_TREATMENT, confirmed: false } });
       }
     }
     await bumpVersion(tx, tenantId, sub);
@@ -251,8 +268,10 @@ async function targetFor(tx: Tx, tenantId: string, userId: string, approvedOn: s
   return chosen ? { ...chosen, reason: null } : { month: null, year: null, reason: "no_open_month" };
 }
 
+export type PaySourceType = "travel_claim" | "expense" | "incentive";
+
 export interface PaySource {
-  tenantId: string; userId: string; sourceType: "travel_claim" | "expense"; sourceId: string; revision: number;
+  tenantId: string; userId: string; sourceType: PaySourceType; sourceId: string; revision: number;
   sourceDate: string; approvedOn: string; actorId: string | null;
   /** Rupees by mapping source; a missing mapping means nothing for it in this revision. */
   amounts: Record<string, number>;
@@ -302,6 +321,41 @@ async function lockedIds(tx: Tx, lines: HrPayLine[]) {
   const payrollIds = [...new Set(lines.map((l) => l.payrollId).filter((v): v is string => !!v))];
   const closed = new Set((await tx.hrPayroll.findMany({ where: { id: { in: payrollIds }, status: { in: ["reviewed", "processed", "paid"] } }, select: { id: true } })).map((p) => p.id));
   return new Set(lines.filter((l) => l.state === "paid" || (l.payrollId && closed.has(l.payrollId))).map((l) => l.id));
+}
+
+/**
+ * An approved incentive or commission payout. Monthly schemes and longer ones
+ * map separately (ESI). Commission agents are never paid through payroll.
+ */
+export async function allocateIncentive(tx: Tx, tenantId: string, payoutId: string, actorId: string | null) {
+  if (!(await builtInPayActive(tx, tenantId))) return { allocated: 0 };
+  const p = await tx.incentivePayout.findFirstOrThrow({ where: { id: payoutId, tenantId }, include: { scheme: true } });
+  const net = Number(p.net);
+  if (p.status !== "approved" || net <= 0) return { allocated: 0 };
+  const profile = await tx.employeeProfile.findFirst({ where: { tenantId, userId: p.repId }, select: { payBasis: true } });
+  const lastDay = dayText(new Date(p.scheme.periodEnd.getTime() - 86_400_000));
+  const approvedOn = p.decidedAt ? await tenantToday(tx, tenantId, p.decidedAt) : lastDay;
+  return allocatePaySource(tx, {
+    tenantId, userId: p.repId, sourceType: "incentive", sourceId: p.id, revision: 1, sourceDate: lastDay, approvedOn, actorId,
+    amounts: { [p.scheme.periodType === "monthly" ? "incentive:monthly" : "incentive:periodic"]: net },
+    detail: { scheme: p.scheme.name, periodKey: p.scheme.periodKey },
+    holdAll: profile?.payBasis === "agent" ? "agent" : undefined,
+  });
+}
+
+/** Payouts whose every line is paid become paid in Incentives too, with where they were paid. */
+export async function syncIncentivesPaid(tx: Tx, tenantId: string, payoutIds: string[]) {
+  if (!payoutIds.length) return;
+  const lines = await tx.hrPayLine.findMany({ where: { tenantId, sourceType: "incentive", sourceId: { in: payoutIds }, state: { not: "void" } } });
+  for (const id of new Set(payoutIds)) {
+    const own = lines.filter((l) => l.sourceId === id);
+    if (!own.length || !own.every((l) => l.state === "paid")) continue;
+    const s = summarise(own);
+    await tx.incentivePayout.updateMany({
+      where: { id, tenantId, status: "approved" },
+      data: { status: "paid", paidAt: s.paidAt ? new Date(s.paidAt) : new Date(), paidReference: own.at(-1)?.paidRef ?? s.label },
+    });
+  }
 }
 
 /** An approved expense revision. Its category's mapping pays it. */
@@ -386,7 +440,7 @@ export async function variableFor(db: Db, tenantId: string, userId: string, mont
     .filter((l) => approved.has(l.payrollId!) && (l.treatment as Treatment).incomeTax && l.targetYear! * 12 + l.targetMonth! - 1 >= fyStart && l.targetYear! * 12 + l.targetMonth! - 1 < year * 12 + month - 1)
     .reduce((s, l) => s + Number(l.amount), 0);
   return {
-    variable: variableFromLines(lines.map((l) => ({ componentName: l.componentName, amount: Number(l.amount), treatment: treatmentSchema.parse(l.treatment) })), ytd),
+    variable: variableFromLines(lines.map((l) => ({ componentName: l.componentName, amount: Number(l.amount), treatment: treatmentSchema.parse(l.treatment), mapping: l.mapping })), ytd),
     lineIds: lines.map((l) => l.id),
     fingerprint: lineFingerprint(lines.map((l) => ({ id: l.id, revision: l.revision, amount: l.amount.toFixed(2) }))),
   };
@@ -407,7 +461,9 @@ export async function currentFingerprint(db: Db, tenantId: string, userId: strin
 export async function payslipsMoved(tx: Tx, payrollIds: string[], status: string) {
   if (!payrollIds.length) return;
   if (status === "paid") {
+    const incentives = await tx.hrPayLine.findMany({ where: { payrollId: { in: payrollIds }, state: "included", sourceType: "incentive" }, select: { tenantId: true, sourceId: true } });
     await tx.hrPayLine.updateMany({ where: { payrollId: { in: payrollIds }, state: "included" }, data: { state: "paid", paidVia: "payslip", paidAt: new Date() } });
+    if (incentives.length) await syncIncentivesPaid(tx, incentives[0]!.tenantId, incentives.map((l) => l.sourceId));
   } else if (status === "cancelled") {
     await tx.hrPayLine.updateMany({ where: { payrollId: { in: payrollIds }, state: "included" }, data: { state: "allocated", payrollId: null } });
   }
@@ -465,12 +521,13 @@ export async function markPaidSeparately(actor: AuthContext, input: z.output<typ
       where: { id: { in: input.lineIds } },
       data: { state: "paid", paidVia: "external", paidAt: toDate(input.paidOn), paidRef: input.reference, decidedById: sub },
     });
+    await syncIncentivesPaid(tx, tenantId, fresh.filter((l) => l.sourceType === "incentive").map((l) => l.sourceId));
     return { paid: count, users: [...new Set(fresh.map((l) => l.userId))], sources: fresh.map((l) => ({ sourceType: l.sourceType, sourceId: l.sourceId })) };
   });
 }
 
 /** For the expense and claim screens: how each source was paid. */
-export async function paymentStatusFor(tenantId: string, sourceType: "expense" | "travel_claim", sourceIds: string[]) {
+export async function paymentStatusFor(tenantId: string, sourceType: PaySourceType, sourceIds: string[]) {
   // Only companies with payroll ever have these lines (the plan check is cached).
   if (!sourceIds.length || !(await isFeatureEnabled(tenantId, "hrms.payroll"))) return new Map<string, PaymentStatus>();
   const lines = await prisma.hrPayLine.findMany({ where: { tenantId, sourceType, sourceId: { in: sourceIds }, state: { not: "void" } }, orderBy: { revision: "asc" } });

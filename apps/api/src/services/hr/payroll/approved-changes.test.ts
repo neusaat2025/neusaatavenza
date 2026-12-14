@@ -220,3 +220,51 @@ describe("PF wages under the Labour Code, a company's choice (2026-12-12)", () =
     expect(code.employerEsi).toBe(basic.employerEsi);
   });
 });
+
+describe("commission-based pay (2026-12-14)", () => {
+  const smallBasic = [{ component_code: "BASIC", component_name: "Basic", component_type: "earning", amount: "5000.00" }];
+  const incentive = (amount: number, treatment = { incomeTax: true, pf: false, esi: true, professionalTax: true }) => ({
+    ...NO_VARIABLE_PAYMENTS, total: amount, incomeTax: treatment.incomeTax ? amount : 0, esi: treatment.esi ? amount : 0,
+    professionalTax: treatment.professionalTax ? amount : 0, pf: treatment.pf ? amount : 0, lines: { "Sales incentive": amount },
+    remuneration: treatment.pf ? 0 : amount, incentive: amount,
+  });
+
+  it("tops up to the minimum wage when fixed pay and commission fall short", () => {
+    const slip = pay(presentExcept({}), { components: smallBasic, minimumWage: 12000, variable: incentive(3000) });
+    expect(slip.allowances["Minimum wage top-up"]).toBe(4000);
+    expect(slip.grossSalary).toBe(12000);
+    // PF and ESI count the top-up (basic basis: basic plus top-up).
+    expect(slip.pfWages).toBe(9000);
+    expect(slip.esi).toBe(Math.round((5000 + 3000 + 4000) * 0.0075 * 100) / 100);
+  });
+
+  it("pays no top-up when earnings reach the minimum, and pro-rates it by paid days", () => {
+    expect(pay(presentExcept({}), { components: smallBasic, minimumWage: 12000, variable: incentive(9000) }).allowances["Minimum wage top-up"]).toBeUndefined();
+    // 3 unpaid days of 30: the floor is 10,800, basic 4,500, so the top-up is 6,300.
+    const slip = pay(presentExcept({ 3: { status: null, unpaidLeave: 1 }, 4: { status: null, unpaidLeave: 1 }, 5: { status: null, unpaidLeave: 1 } }), { components: smallBasic, minimumWage: 12000 });
+    expect(slip.daysWorked).toBe(27);
+    expect(slip.allowances["Minimum wage top-up"]).toBe(6300);
+  });
+
+  it("counts commission ticked for PF toward the minimum too", () => {
+    const slip = pay(presentExcept({}), { components: smallBasic, minimumWage: 12000, variable: incentive(3000, { incomeTax: true, pf: true, esi: true, professionalTax: true }) });
+    expect(slip.allowances["Minimum wage top-up"]).toBe(4000);
+  });
+
+  it("leaves salaried people exactly as before", () => {
+    const before = pay(presentExcept({}));
+    expect(pay(presentExcept({}), { minimumWage: null })).toEqual(before);
+    expect(before.allowances["Minimum wage top-up"]).toBeUndefined();
+  });
+
+  it("under the Code, adds back commission beyond half of total pay to PF wages", () => {
+    const code = { ...DEFAULT_STATUTORY_RULES, pf: { ...DEFAULT_STATUTORY_RULES.pf, wageBasis: "code" as const } };
+    // Basic 5,000 and commission 15,000: excluded 15,000 of 20,000, so 5,000 over half is wages.
+    const slip = pay(presentExcept({}), { components: smallBasic, statutory: code, variable: incentive(15000) });
+    expect(slip.pfWages).toBe(10000);
+    // The basic basis ignores the commission.
+    expect(pay(presentExcept({}), { components: smallBasic, variable: incentive(15000) }).pfWages).toBe(5000);
+    // Ticked for PF: counted once, as PF wages, not again in the 50% rule.
+    expect(pay(presentExcept({}), { components: smallBasic, statutory: code, variable: incentive(15000, { incomeTax: true, pf: true, esi: true, professionalTax: true }) }).pfWages).toBe(15000);
+  });
+});

@@ -15,7 +15,7 @@ import { useToast } from "@/components/ui/Toast";
 import { fetchProducts, fetchTeam } from "@/lib/api";
 import { errorText } from "@/lib/hr";
 import {
-  KIND_LABEL, SCHEME_LABEL, STATUS_LABEL, STATUS_TONE, incentives, rupees,
+  KIND_LABEL, SCHEME_LABEL, STATUS_LABEL, STATUS_TONE, incentives, paidThroughPayroll, rupees,
   type Component, type Payout, type Rules, type Scheme,
 } from "@/lib/incentives";
 import { useAuthStore } from "@/stores/authStore";
@@ -101,7 +101,7 @@ function Mine() {
             <Row key={p.id}>
               <td className="px-4 py-3">{p.scheme.name}</td><td className="px-4 py-3">{p.scheme.periodKey}</td>
               <td className="px-4 py-3 tabular-nums">{rupees(p.net)}</td>
-              <td className="px-4 py-3"><Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>{p.paidReference && <div className="text-xs" style={muted}>Ref. {p.paidReference}</div>}</td>
+              <td className="px-4 py-3"><Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>{p.paidReference && <div className="text-xs" style={muted}>Ref. {p.paidReference}</div>}{p.status !== "paid" && p.payment && <div className="max-w-48 text-xs" style={muted}>{p.payment.label}</div>}</td>
             </Row>
           ))}
         </Table>
@@ -161,7 +161,7 @@ function SchemeView({ scheme, manage, onEdit, onClosed }: { scheme: Scheme; mana
                 <Button size="sm" disabled={!picked.length || picked.some((id) => items.find((p) => p.id === id)?.status !== "computed")}
                   onClick={() => act.mutate(() => incentives.decide(picked, "approved"), { onSuccess: () => { done(`${picked.length} approved`); setPicked([]); } })}>Approve {picked.length || ""}</Button>
                 <Button size="sm" variant="destructive" disabled={!picked.length || picked.some((id) => items.find((p) => p.id === id)?.status !== "computed")} onClick={() => setAsking("rejected")}>Reject</Button>
-                <Button size="sm" variant="secondary" disabled={!picked.length || picked.some((id) => items.find((p) => p.id === id)?.status !== "approved")} onClick={() => setAsking("paid")}>Mark paid</Button>
+                <Button size="sm" variant="secondary" disabled={!picked.length || picked.some((id) => { const p = items.find((x) => x.id === id); return p?.status !== "approved" || (p ? paidThroughPayroll(p) : false); })} title="Incentives going into a payslip are marked paid when the payslip is paid" onClick={() => setAsking("paid")}>Mark paid</Button>
               </span>
             )}
           </div>
@@ -182,7 +182,7 @@ function SchemeView({ scheme, manage, onEdit, onClosed }: { scheme: Scheme; mana
                 <td className="px-4 py-3 tabular-nums">{rupees(p.gross)}{p.measures.capped && <div className="text-xs" style={muted}>capped</div>}</td>
                 <td className="px-4 py-3 tabular-nums">{p.adjustment ? rupees(p.adjustment) : "—"}{p.adjustmentNote && <div className="max-w-40 truncate text-xs" style={muted} title={p.adjustmentNote}>{p.adjustmentNote}</div>}</td>
                 <td className="px-4 py-3 font-semibold tabular-nums">{rupees(p.net)}</td>
-                <td className="px-4 py-3"><Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>{p.paidReference && <div className="text-xs" style={muted}>Ref. {p.paidReference}</div>}</td>
+                <td className="px-4 py-3"><Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>{p.paidReference && <div className="text-xs" style={muted}>Ref. {p.paidReference}</div>}{p.status !== "paid" && p.payment && <div className="max-w-48 text-xs" style={muted}>{p.payment.label}</div>}</td>
                 <td className="px-4 py-3 text-right">{manage && p.status === "computed" && p.rep.id !== myId && <Button size="sm" variant="ghost" aria-label={`Adjust ${p.rep.name}`} onClick={() => setAdjusting(p)}>Adjust</Button>}</td>
               </Row>
             ))}

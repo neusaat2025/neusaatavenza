@@ -679,6 +679,7 @@ class IncentivePayout {
     required this.adjustment,
     required this.adjustmentNote,
     required this.parts,
+    this.paymentLabel,
   });
   final String id;
   final String schemeName;
@@ -689,6 +690,16 @@ class IncentivePayout {
   final double adjustment;
   final String? adjustmentNote;
   final List<IncentivePart> parts;
+
+  /// Where the company pays it through payroll: "To be paid in the December 2026 payslip".
+  final String? paymentLabel;
+
+  /// The paid reference as shown: payroll writes a whole sentence, a person a reference.
+  String? get paidText {
+    final r = paidReference;
+    if (r == null) return null;
+    return r.startsWith('Paid in') ? r : 'Ref. $r';
+  }
 
   factory IncentivePayout.fromJson(Map<String, dynamic> j) {
     final scheme = _m(j['scheme']);
@@ -702,6 +713,7 @@ class IncentivePayout {
       adjustment: _d(j['adjustment']),
       adjustmentNote: _sn(j['adjustmentNote']),
       parts: _list(j['components'], IncentivePart.fromJson),
+      paymentLabel: _sn(_m(j['payment'])['label']),
     );
   }
 }

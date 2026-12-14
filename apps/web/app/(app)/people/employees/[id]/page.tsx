@@ -14,7 +14,7 @@ import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import {
-  ROLE_LABEL, SIGN_IN_TONE, STAFF_TYPE_OPTIONS, STATUS_LABEL, STATUS_TONE, TYPE_LABEL, canRestoreSignIn, changedFields, errorText, fmtDay, hr,
+  PAY_BASIS_LABEL, PAY_BASIS_OPTIONS, ROLE_LABEL, SIGN_IN_TONE, STAFF_TYPE_OPTIONS, STATUS_LABEL, STATUS_TONE, TYPE_LABEL, canRestoreSignIn, changedFields, errorText, fmtDay, hr,
   isIfsc, signInLabel, toForm, type EmployeeRecord, type EmploymentStatus,
 } from "@/lib/hr";
 import { documents, latestPhoto } from "@/lib/hrTools";
@@ -56,7 +56,7 @@ const SECTIONS: Array<{ title: string; hint?: string; inputs: Input[] }> = [
 ];
 const SECRETS = [{ name: "aadhaar", label: "Aadhaar" }, { name: "pan", label: "PAN" }, { name: "bankAccount", label: "Bank account number" }] as const;
 const FORM_KEYS = [
-  "wfhLeaveEligible", "name", "designation", "employmentType", "dailyWageRate", "departmentId", "divisionId", "gradeId", "workLocationId", "managerId",
+  "wfhLeaveEligible", "name", "designation", "employmentType", "dailyWageRate", "payBasis", "minimumMonthlyWage", "departmentId", "divisionId", "gradeId", "workLocationId", "managerId",
   ...SECTIONS.flatMap((s) => s.inputs.map((i) => i.name)), ...SECRETS.map((s) => s.name),
 ];
 
@@ -140,6 +140,8 @@ function Employee() {
             </span>
           )]] as Array<[string, React.ReactNode]>), ["Employment type", TYPE_LABEL[e.employmentType]], ["Joined", fmtDay(e.joiningDate)],
           ...(full?.dailyWageRate ? [["Daily rate", `₹${full.dailyWageRate.toLocaleString("en-IN")}`]] as Array<[string, React.ReactNode]> : []),
+          ...(full && e.employmentType !== "wage" ? [["Pay basis", PAY_BASIS_LABEL[full.payBasis] ?? full.payBasis]] as Array<[string, React.ReactNode]> : []),
+          ...(full?.minimumMonthlyWage ? [["Minimum monthly wage", `₹${full.minimumMonthlyWage.toLocaleString("en-IN")}`]] as Array<[string, React.ReactNode]> : []),
           ["Department", e.department?.name], ["Reporting manager", e.manager?.name], ["Work location", e.workLocation?.name],
           ...(full ? [["Division", full.division?.name], ["Grade", full.grade?.name], ["Category", full.category?.name]] as Array<[string, React.ReactNode]> : []),
           ...(full?.exitDate ? [["Last working day", fmtDay(full.exitDate)]] as Array<[string, React.ReactNode]> : []),
@@ -243,6 +245,15 @@ function EditEmployee({ employee, onClose }: { employee: EmployeeRecord; onClose
           {employee.employmentType === "wage"
             ? <TextInput form={form} set={set} name="dailyWageRate" label="Daily rate (₹)" type="number" required hint="Entries already generated keep their rate. Generate them again to use the new one." />
             : <SelectInput form={form} set={set} name="employmentType" label="Employment type" options={STAFF_TYPE_OPTIONS} />}
+          {employee.employmentType !== "wage" && (
+            <SelectInput form={form} set={set} name="payBasis" label="Pay basis" options={PAY_BASIS_OPTIONS} />
+          )}
+          {employee.employmentType !== "wage" && (form.payBasis === "commission" || form.minimumMonthlyWage) && (
+            <TextInput
+              form={form} set={set} name="minimumMonthlyWage" label="Minimum monthly wage (₹)" type="number" required={form.payBasis === "commission"}
+              hint="The notified minimum for their state and job. In a month when fixed pay and commission fall short, payroll adds a top-up to reach it."
+            />
+          )}
           <SelectInput form={form} set={set} name="wfhLeaveEligible" label="Work-from-home leave" options={[{ value: "false", label: "Not allowed" }, { value: "true", label: "Allowed" }]} />
           <OrganisationFields
             form={form} set={set} excludeId={employee.id}

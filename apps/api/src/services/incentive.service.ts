@@ -5,6 +5,8 @@ import { visibleRepIds, type AuthContext } from "../lib/access-control.js";
 import { Rules, computePayout, type RepMeasures } from "./incentive-rules.js";
 import { productAchievement, totalAchievement } from "./sales-target-detail.service.js";
 import { targetSettings } from "./sales-target.service.js";
+import { allocateIncentive, paymentStatusFor, syncIncentivesPaid } from "./hr/payroll/expense-payroll.service.js";
+import { lockPay } from "./hr/payroll/pay-lock.js";
 import { TARGET_PERIOD_TYPES, periodFromKey, type TargetPeriod, type TargetPeriodType } from "./target-period.js";
 
 /**
@@ -240,7 +242,8 @@ export async function listPayouts(actor: AuthContext, schemeId: string, manager:
     where: { tenantId: actor.tenantId, schemeId, ...(scope ? { repId: { in: scope } } : {}) },
     include: PAYOUT_INCLUDE, orderBy: [{ rep: { name: "asc" } }, { id: "asc" }],
   });
-  const items = rows.map(presentPayout);
+  const payment = await paymentStatusFor(actor.tenantId, "incentive", rows.map((r) => r.id));
+  const items = rows.map((r) => ({ ...presentPayout(r), payment: payment.get(r.id) ?? null }));
   const total = (k: "gross" | "net") => round2(items.reduce((n, p) => n + (p.status === "rejected" ? 0 : p[k]), 0));
   return { items, totals: { gross: total("gross"), net: total("net"), reps: items.length } };
 }
@@ -278,6 +281,9 @@ export async function decidePayouts(actor: AuthContext, input: z.infer<typeof De
     });
     if (input.decision === "approved") {
       await tx.incentiveScheme.updateMany({ where: { id: { in: [...new Set(rows.map((r) => r.schemeId))] }, lockedAt: null }, data: { lockedAt: now } });
+      // Where the company pays through the built-in payroll, the approval
+      // puts each payout in the pay ledger (payslip or separate payment).
+      for (const r of [...rows].sort((a, b) => a.repId.localeCompare(b.repId) || a.id.localeCompare(b.id))) await allocateIncentive(tx, actor.tenantId, r.id, actor.sub);
     }
     return rows.map((r) => ({ id: r.id, repId: r.repId, net: num(r.net), scheme: r.scheme.name, periodKey: r.scheme.periodKey }));
   });
@@ -288,7 +294,22 @@ export async function markPaid(actor: AuthContext, input: z.infer<typeof MarkPai
     const rows = await tx.incentivePayout.findMany({ where: { id: { in: input.ids }, tenantId: actor.tenantId }, include: { scheme: { select: { name: true, periodKey: true } } } });
     if (rows.length !== new Set(input.ids).size) throw new IncentiveError(404, "NOT_FOUND", "One of those payouts was not found.");
     if (rows.some((r) => r.status !== "approved")) throw new IncentiveError(409, "NOT_APPROVED", "Only approved payouts can be marked paid.");
-    await tx.incentivePayout.updateMany({ where: { id: { in: input.ids } }, data: { status: "paid", paidAt: new Date(), paidReference: input.reference } });
+    // A payout in a payroll month is paid with the payslip, never twice. One
+    // waiting to be paid separately (or held) is paid here, in both places.
+    const lines = await tx.hrPayLine.findMany({ where: { tenantId: actor.tenantId, sourceType: "incentive", sourceId: { in: input.ids }, state: { not: "void" } } });
+    if (lines.some((l) => l.targetMonth !== null || l.payrollId || l.state === "included")) {
+      throw new IncentiveError(409, "PAID_THROUGH_PAYROLL", "Some of those payouts are paid through payroll, with the payslip. Leave them to payroll.");
+    }
+    if (lines.some((l) => l.state === "paid")) throw new IncentiveError(409, "ALREADY_PAID", "Some of those payouts are already paid.");
+    for (const userId of [...new Set(lines.map((l) => l.userId))].sort()) await lockPay(tx, userId);
+    if (lines.length) {
+      await tx.hrPayLine.updateMany({
+        where: { id: { in: lines.map((l) => l.id) } },
+        data: { state: "paid", paidVia: "external", paidAt: new Date(), paidRef: input.reference, decidedById: actor.sub, heldReason: null },
+      });
+      await syncIncentivesPaid(tx, actor.tenantId, input.ids);
+    }
+    await tx.incentivePayout.updateMany({ where: { id: { in: input.ids }, status: "approved" }, data: { status: "paid", paidAt: new Date(), paidReference: input.reference } });
     return rows.map((r) => ({ id: r.id, repId: r.repId, net: num(r.net), scheme: r.scheme.name, periodKey: r.scheme.periodKey }));
   });
 }
@@ -313,5 +334,6 @@ export async function myIncentives(actor: AuthContext) {
     const [m, name] = await Promise.all([measure(scheme, rules, [sub]), productNames(tenantId, rules)]);
     estimates.push({ scheme: presentScheme(scheme), measures: m.get(sub) && { ...m.get(sub)!, units: undefined }, result: computePayout(rules, m.get(sub)!, name) });
   }
-  return { estimates, payouts: payouts.map((p) => ({ ...presentPayout(p), scheme: p.scheme })) };
+  const payment = await paymentStatusFor(tenantId, "incentive", payouts.map((p) => p.id));
+  return { estimates, payouts: payouts.map((p) => ({ ...presentPayout(p), scheme: p.scheme, payment: payment.get(p.id) ?? null })) };
 }

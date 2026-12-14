@@ -49,12 +49,12 @@ function Body() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="People" title="Travel and expenses in payroll"
-        description="Km and daily allowance rates by grade, the payroll component that pays each kind of claim, and how approved claims are paid."
+        eyebrow="People" title="Claims and incentives in payroll"
+        description="Km and daily allowance rates by grade, the payroll component that pays each kind of claim or incentive, and how approved amounts are paid."
       />
       {d.externalHrms && (
         <div role="status" className="pr-alert pr-alert-info text-sm">
-          This company is connected to an external HRMS, which pays travel claims and expenses. These settings are not used while it is connected.
+          This company is connected to an external HRMS, which pays travel claims, expenses and incentives. These settings are not used while it is connected.
         </div>
       )}
       <div role="tablist" className="flex gap-2">

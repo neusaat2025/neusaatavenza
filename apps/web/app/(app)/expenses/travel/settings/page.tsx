@@ -47,7 +47,7 @@ function AllowanceRates(){
   onSuccess:async()=>{setForm({designation:'',perKmRate:'',dailyAllowance:''});await qc.invalidateQueries({queryKey:['allowance-rates']});}});
  return <section className="space-y-3 rounded-xl border p-5" aria-label="Allowance rates">
   <h2 className="text-base font-semibold">Allowance rates by designation</h2>
-  <p className="text-sm">Used for allowance claims: km times the rate, plus the daily allowance. Name each rate exactly as the designation on the person&apos;s profile (for example &quot;Medical Representative&quot;). Without a match, their sign-in role is tried (mr, manager). On the built-in payroll, set rates by grade in People &rarr; Travel &amp; Expense Pay instead.</p>
+  <p className="text-sm">Used for allowance claims: km times the rate, plus the daily allowance. Name each rate exactly as the designation on the person&apos;s profile (for example &quot;Medical Representative&quot;). Without a match, their sign-in role is tried (mr, manager). On the built-in payroll, set rates by grade in People &rarr; Claims &amp; Incentive Pay instead.</p>
   {rates.error&&<p role="alert" className="text-sm">{(rates.error as Error).message}</p>}
   {rates.data&&(rates.data.items.length===0?<p className="text-sm">No rates yet.</p>:<table className="w-full text-left text-sm"><thead><tr><th>Designation</th><th>Per km</th><th>Daily allowance</th><th>Status</th></tr></thead><tbody>{rates.data.items.map(r=><tr key={r.id}><td className="py-1">{r.designation}</td><td>₹{r.perKmRate}</td><td>₹{r.dailyAllowance}</td><td>{r.isActive?'Active':'Inactive'}</td></tr>)}</tbody></table>)}
   <form className="grid gap-2 sm:grid-cols-4" onSubmit={e=>{e.preventDefault();save.mutate();}}>

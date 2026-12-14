@@ -221,7 +221,7 @@ export const navSections: NavSection[] = [
       { label: "Salary Components", short: "Comp", href: "/people/salary-components", icon: Layers, module: "hr_ctc_components" },
       { label: "Compensation",  short: "Pay",   href: "/people/compensation", icon: BadgeIndianRupee,  module: "hr_compensation" },
       { label: "Payroll",       short: "Payrl", href: "/people/payroll",   icon: Banknote,          module: "hr_payroll" },
-      { label: "Travel & Expense Pay", short: "TrPay", href: "/people/expense-payroll", icon: Route, module: "hr_payroll" },
+      { label: "Claims & Incentive Pay", short: "CPay", href: "/people/expense-payroll", icon: Route, module: "hr_payroll" },
       { label: "Wage Register", short: "Wage",  href: "/people/wage-register", icon: HandCoins,     module: "hr_wage_register" },
       { label: "Tax",           short: "Tax",   href: "/people/tax",       icon: Calculator,        module: "hr_tax" },
       { label: "My Tax",        short: "MyTax", href: "/people/my-tax",    icon: Receipt,           module: "hr_my_tax" },

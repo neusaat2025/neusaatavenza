@@ -110,7 +110,14 @@ export const CreateEmployee = z
 
 /** Email, code and role are fixed here: email never changes once set, as in HRMS. */
 const dailyWageRate = z.number().positive("Enter a daily rate above 0").max(100_000).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, "Use up to 2 decimals");
-export const UpdateEmployee = z.object({ ...ProfileFields, name: z.string().trim().min(2).max(120).optional(), joiningDate: day.optional(), dailyWageRate: dailyWageRate.optional() }).strict();
+/** The notified minimum wage for the person's state and job, which a commission-based month is topped up to. */
+const minimumMonthlyWage = z.number().positive("Enter a minimum wage above 0").max(1_000_000).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, "Use up to 2 decimals");
+export const UpdateEmployee = z.object({
+  ...ProfileFields, name: z.string().trim().min(2).max(120).optional(), joiningDate: day.optional(), dailyWageRate: dailyWageRate.optional(),
+  /** Commission agents, paid outside payroll, come later. */
+  payBasis: z.enum(["salaried", "commission"]).optional(),
+  minimumMonthlyWage: minimumMonthlyWage.nullable().optional(),
+}).strict();
 
 /**
  * A wage worker, as in HRMS: no email, no sign-in, no PF, ESI or salary, paid
@@ -344,6 +351,14 @@ export async function updateEmployee(actor: AuthContext, userId: string, input: 
     const wage = profile.employmentType === "wage";
     if (wage && input.employmentType !== undefined) throw new HrError(409, "WAGE_TYPE_FIXED", "A wage worker's employment type cannot be changed. Add them again as an employee who signs in.");
     if (!wage && input.dailyWageRate !== undefined) throw new HrError(400, "NOT_A_WAGE_WORKER", "Only wage workers have a daily rate.", { field: "dailyWageRate" });
+    if (wage && (input.payBasis !== undefined || input.minimumMonthlyWage !== undefined)) {
+      throw new HrError(400, "WAGE_PAY_BASIS", "Wage workers are paid by the day, so they have no pay basis.", { field: "payBasis" });
+    }
+    const payBasis = input.payBasis ?? profile.payBasis;
+    const minimum = input.minimumMonthlyWage !== undefined ? input.minimumMonthlyWage : profile.minimumMonthlyWage;
+    if (payBasis === "commission" && (minimum === null || minimum === undefined)) {
+      throw new HrError(400, "MINIMUM_WAGE_REQUIRED", "Enter the minimum monthly wage for a commission-based employee. Their pay is topped up to it in a weak month.", { field: "minimumMonthlyWage" });
+    }
     await assertMasters(tx, tenantId, input, profile);
     if (input.managerId && input.managerId !== user.managerId) await assertManager(tx, tenantId, input.managerId, userId);
     const split = splitInput(tenantId, userId, input);
@@ -694,11 +709,12 @@ async function fullRecord(tenantId: string, userId: string) {
   });
   if (!row?.employeeProfile) throw new HrError(404, "EMPLOYEE_NOT_FOUND", "Employee not found.");
   const { employeeProfile, hrmsEmployeeId, ...user } = row;
-  const { aadhaarLast4, panLast4, bankAccountLast4, totalExperienceYears, dailyWageRate, ...profile } = employeeProfile;
+  const { aadhaarLast4, panLast4, bankAccountLast4, totalExperienceYears, dailyWageRate, minimumMonthlyWage, ...profile } = employeeProfile;
   return {
     ...profile,
     ...shown({ ...withSignIn(user), employmentType: profile.employmentType }),
     dailyWageRate: dailyWageRate === null ? null : Number(dailyWageRate),
+    minimumMonthlyWage: minimumMonthlyWage === null ? null : Number(minimumMonthlyWage),
     externallyManaged: !!hrmsEmployeeId,
     totalExperienceYears: totalExperienceYears === null ? null : Number(totalExperienceYears),
     aadhaar: mask(aadhaarLast4),

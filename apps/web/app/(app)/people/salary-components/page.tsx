@@ -185,7 +185,7 @@ function ComponentModal({ component, onClose }: { component: SalaryComponent | n
             <SelectInput
               form={form} set={set} name="variable" label="Paid from claims"
               options={[{ value: "false", label: "No, part of salaries" }, { value: "true", label: "Yes, pays approved travel claims and expenses" }]}
-              hint="Claims components are never in a salary. Map them in Travel & Expense Pay."
+              hint="Claims components are never in a salary. Map them in Claims & Incentive Pay."
             />
           )}
           {component && <SelectInput form={form} set={set} name="isActive" label="Status" options={[{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }]} hint="Inactive components are left out of new salaries" />}

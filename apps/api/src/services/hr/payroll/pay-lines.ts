@@ -78,15 +78,22 @@ export function holdReason(m: MappingState | null): HoldReason | null {
 }
 
 /** One-off payments for the payslip: lines by component and totals for each treatment. */
-export function variableFromLines(lines: { componentName: string; amount: number; treatment: Treatment }[], taxableYearToDate: number): VariablePayments {
-  const v: VariablePayments = { total: 0, incomeTax: 0, taxableYearToDate: round2(taxableYearToDate), pf: 0, esi: 0, professionalTax: 0, lines: {} };
+export function variableFromLines(lines: { componentName: string; amount: number; treatment: Treatment; mapping?: string }[], taxableYearToDate: number): VariablePayments {
+  const v: VariablePayments = { total: 0, incomeTax: 0, taxableYearToDate: round2(taxableYearToDate), pf: 0, esi: 0, professionalTax: 0, lines: {}, remuneration: 0, incentive: 0 };
   for (const l of lines) {
     const n = Number(l.amount);
     v.total += n;
+    // Incentive and commission are pay, unlike reimbursements (see VariablePayments.remuneration).
+    if (l.mapping?.startsWith("incentive:")) {
+      v.incentive! += n;
+      if (!l.treatment.pf) v.remuneration! += n;
+    }
     v.lines[l.componentName] = round2((v.lines[l.componentName] ?? 0) + n);
     for (const key of ["incomeTax", "pf", "esi", "professionalTax"] as const) if (l.treatment[key]) v[key] += n;
   }
   for (const key of ["total", "incomeTax", "pf", "esi", "professionalTax"] as const) v[key] = round2(v[key]);
+  v.remuneration = round2(v.remuneration!);
+  v.incentive = round2(v.incentive!);
   return v;
 }
 

@@ -43,7 +43,19 @@ export interface EmployeeRecord
   noticePeriodDays: number; totalExperienceYears: number | null;
   /** Wage workers only: rupees a day. */
   dailyWageRate: number | null;
+  /** Salaried, or commission-based with a minimum wage their month is topped up to. */
+  payBasis: PayBasis;
+  minimumMonthlyWage: number | null;
 }
+
+export type PayBasis = "salaried" | "commission" | "agent";
+export const PAY_BASIS_LABEL: Record<PayBasis, string> = {
+  salaried: "Salaried",
+  commission: "Commission-based (topped up to the minimum wage)",
+  agent: "Commission agent (paid outside payroll)",
+};
+/** Agents come later, with their own payouts and TDS on commission. */
+export const PAY_BASIS_OPTIONS = (["salaried", "commission"] as const).map((value) => ({ value, label: PAY_BASIS_LABEL[value] }));
 
 /** Admins get the whole record; managers get work details of their own team. */
 export type EmployeeDetail = { access: "full"; employee: EmployeeRecord } | { access: "team"; employee: EmployeeSummary };
@@ -117,7 +129,7 @@ export const errorText = (e: unknown, fallback = "Something went wrong. Please t
 
 /** Form values, as strings, for the fields an admin can edit. Numbers kept encrypted start empty. */
 export const SECRET_FIELDS = ["aadhaar", "pan", "bankAccount"] as const;
-const NUMBER_FIELDS = ["noticePeriodDays", "totalExperienceYears", "dailyWageRate"];
+const NUMBER_FIELDS = ["noticePeriodDays", "totalExperienceYears", "dailyWageRate", "minimumMonthlyWage"];
 const YES_NO_FIELDS = ["wfhLeaveEligible"];
 
 export function toForm(record: object, keys: readonly string[]): Record<string, string> {
@@ -140,7 +152,7 @@ export function changedFields(before: Record<string, string>, after: Record<stri
   for (const [key, value] of Object.entries(after)) {
     if (value === before[key]) continue;
     const blank = value.trim() === "";
-    if (blank && ["name", "joiningDate", "employmentType", "noticePeriodDays", "dailyWageRate"].includes(key)) continue;
+    if (blank && ["name", "joiningDate", "employmentType", "noticePeriodDays", "dailyWageRate", "payBasis"].includes(key)) continue;
     out[key] = YES_NO_FIELDS.includes(key) ? value === "true" : blank ? null : NUMBER_FIELDS.includes(key) ? Number(value) : value;
   }
   return out;

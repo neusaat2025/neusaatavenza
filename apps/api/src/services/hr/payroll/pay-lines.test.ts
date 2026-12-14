@@ -86,11 +86,23 @@ describe("one-off payments for the payslip", () => {
     ], 4000);
     expect(v).toEqual({
       total: 4000.5, incomeTax: 2500, taxableYearToDate: 4000, pf: 0, esi: 2500, professionalTax: 2500,
-      lines: { "Travel reimbursement (km)": 1500.5, "Daily allowance": 2500 },
+      lines: { "Travel reimbursement (km)": 1500.5, "Daily allowance": 2500 }, remuneration: 0, incentive: 0,
     });
   });
+  it("counts incentive not ticked for PF as remuneration, and reimbursements never", () => {
+    const pay = { incomeTax: true, pf: false, esi: true, professionalTax: true };
+    const v = variableFromLines([
+      { componentName: "Sales incentive", amount: 6000, treatment: pay, mapping: "incentive:monthly" },
+      { componentName: "Sales incentive", amount: 1000, treatment: { ...pay, pf: true }, mapping: "incentive:periodic" },
+      { componentName: "Travel reimbursement (km)", amount: 800, treatment: NO_TREATMENT, mapping: "mileage" },
+    ], 0);
+    expect(v.remuneration).toBe(6000);
+    expect(v.incentive).toBe(7000);
+    expect(v.pf).toBe(1000);
+    expect(v.lines["Sales incentive"]).toBe(7000);
+  });
   it("is nothing with no lines", () => {
-    expect(variableFromLines([], 0)).toEqual({ total: 0, incomeTax: 0, taxableYearToDate: 0, pf: 0, esi: 0, professionalTax: 0, lines: {} });
+    expect(variableFromLines([], 0)).toEqual({ total: 0, incomeTax: 0, taxableYearToDate: 0, pf: 0, esi: 0, professionalTax: 0, lines: {}, remuneration: 0, incentive: 0 });
   });
 });
 

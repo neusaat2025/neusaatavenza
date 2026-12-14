@@ -24,7 +24,12 @@ export interface Payout {
   id: string; schemeId: string; rep: { id: string; name: string }; measures: Measures; components: PayoutPart[]; qualified: boolean; reason: string | null;
   gross: number; adjustment: number; adjustmentNote: string | null; net: number; status: PayoutStatus;
   decisionNote: string | null; paidAt: string | null; paidReference: string | null;
+  /** Where the approved amount is in payroll, for companies that pay incentives through it. */
+  payment?: PayoutPayment | null;
 }
+export interface PayoutPayment { state: "held" | "waiting" | "in_payroll" | "paid"; label: string; amount: number }
+/** Paid in a payslip, so it is not marked paid by hand. */
+export const paidThroughPayroll = (p: Pick<Payout, "payment">) => p.payment?.state === "in_payroll";
 export interface Period { key: string; label: string; start: string; end: string }
 
 const post = (body: object = {}) => ({ method: "POST" as const, body });

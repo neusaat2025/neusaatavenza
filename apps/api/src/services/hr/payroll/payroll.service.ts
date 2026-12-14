@@ -83,6 +83,10 @@ async function generateOne(actor: AuthContext, userId: string, company: Company,
     if (!person) throw new HrError(404, "NOT_FOUND", "That employee was not found.");
     if (person.status !== "active") throw new HrError(409, "NOT_ACTIVE", "Payroll can be generated only for active employees.");
     if (person.employmentType === "wage") throw new HrError(409, "WAGE_WORKER", `${person.user.name} is a wage worker, paid through the wage register.`);
+    if (person.payBasis === "agent") throw new HrError(409, "COMMISSION_AGENT", `${person.user.name} is a commission agent, paid outside payroll.`);
+    if (person.payBasis === "commission" && !person.minimumMonthlyWage) {
+      throw new HrError(409, "MINIMUM_WAGE_MISSING", `${person.user.name} is paid on commission. Add their monthly minimum wage on the employee record first.`);
+    }
 
     const key = { userId_month_year: { userId, month: period.month, year: period.year } };
     const existing = await tx.hrPayroll.findUnique({ where: key, select: { status: true } });
@@ -105,6 +109,7 @@ async function generateOne(actor: AuthContext, userId: string, company: Company,
         cycle: settings.cycle, attendance: data.attendance, holidays: data.holidays, approvedLeave: data.approvedLeave,
         alwaysUseAttendance: data.fieldStaff, statutory: settings.statutory, overtime: data.overtime, compOffDays: data.compOffDays,
         variable: pay.variable, tax: await taxFor(tx, tenantId, userId, period.month, period.year, company.regimes),
+        minimumWage: person.payBasis === "commission" ? Number(person.minimumMonthlyWage) : null,
       });
     } catch (e) {
       if (e instanceof PayrollCalculationError) throw new HrError(409, "CANNOT_CALCULATE", e.message);
@@ -133,7 +138,7 @@ export async function generatePayslip(actor: AuthContext, input: z.output<typeof
 
 /** Wage workers are paid through the wage register, as in HRMS. */
 const activePeople = (tenantId: string, after?: string) => ({
-  tenantId, status: "active" as const, employmentType: { not: "wage" as const }, ...(after ? { userId: { gt: after } } : {}),
+  tenantId, status: "active" as const, employmentType: { not: "wage" as const }, payBasis: { not: "agent" as const }, ...(after ? { userId: { gt: after } } : {}),
 });
 
 /**

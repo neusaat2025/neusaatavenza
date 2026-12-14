@@ -4989,6 +4989,12 @@ enum EmploymentType {
   wage
 }
 
+enum PayBasis {
+  salaried
+  commission
+  agent
+}
+
 enum EmploymentStatus {
   active
   on_leave
@@ -5101,6 +5107,12 @@ model EmployeeProfile {
   employmentType EmploymentType   @default(full_time)
   /// Wage workers only: rupees a day, more than 0.
   dailyWageRate  Decimal?         @db.Decimal(10, 2)
+  /// How the person is paid: a salary (incentives on top), mostly commission
+  /// with a minimum-wage floor, or a commission agent outside payroll.
+  payBasis       PayBasis         @default(salaried)
+  /// Commission-based: the notified minimum for the month, topped up to when
+  /// fixed pay and commission fall short. HR enters it for the state and job.
+  minimumMonthlyWage Decimal?     @db.Decimal(12, 2)
   joiningDate    DateTime         @db.Date
 
   categoryId     String?

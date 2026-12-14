@@ -42,7 +42,8 @@ class MyIncentivesScreen extends ConsumerWidget {
                   subtitle: Text([
                     p.periodKey,
                     if (p.adjustment != 0) 'adjusted ${rupees(p.adjustment)}${p.adjustmentNote == null ? '' : ': ${p.adjustmentNote}'}',
-                    if (p.paidReference != null) 'Ref. ${p.paidReference}',
+                    if (p.paidText != null) p.paidText!,
+                    if (!p.paid && p.paymentLabel != null) p.paymentLabel!,
                   ].join(' · ')),
                   trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                     Text(rupees(p.net), style: const TextStyle(fontWeight: FontWeight.w600)),

@@ -270,4 +270,27 @@ A client company asked for two things: reps place a client's pin but cannot choo
   - `client-location-policy.test.ts`;
   - the `client-location` integration test (11 tests, two companies);
   - mobile `client_location_rules_test.dart` and the picker test.
-- **To do:** turn it on for the company that asked, once the owner names it.
+- **Done:** on for EESHCO PHARMACEUTICAL PVT LMT (managers set radius, block outside; defaults doctor 100, chemist 100, stockist 200, farm 100; accuracy 50 m), deployed in 0d90d4b.
+
+## Incentives and commission through payroll (2026-12-14, phase 1)
+
+A client asked how HR and payroll work for people paid on incentive or commission. Plan approved by the owner; phase 1 built, phase 2 (commission agents with TDS under s.194H) waits.
+- **Pay basis on the employee record:** `EmployeeProfile.payBasis` (`salaried` default, `commission`, `agent`) and `minimumMonthlyWage` (migration `20261214120000_pay_basis`).
+  - Commission needs a minimum (`MINIMUM_WAGE_REQUIRED`); wage workers have none. Only salaried and commission can be chosen; agent is for phase 2.
+  - The audit log keeps the new pay basis and minimum.
+  - Web employee page: "Pay basis" and "Minimum monthly wage".
+- **Payouts go to the pay ledger:** approving a payout (`decidePayouts`) calls `allocateIncentive`.
+  - Mapping `incentive:monthly` or `incentive:periodic` (quarterly and yearly) to the variable component `INCENTIVE` "Sales incentive", set up by "Set up defaults".
+  - Suggested treatment, unconfirmed until HR confirms: monthly with income tax, ESI and PT; periodic the same without ESI. PF off for both.
+  - Payslip mode: Incentives "Mark paid" gives 409 `PAID_THROUGH_PAYROLL`. When the payslip is paid, the payout becomes paid with "Paid in the <month> payslip" (`syncIncentivesPaid`).
+  - Separate mode: Mark paid in Incentives also marks the ledger line paid.
+  - External HRMS companies: no ledger lines; Mark paid by hand as before.
+  - Payouts can't be adjusted or rejected after approval, so no correction lines are needed.
+- **Payroll (APPROVED CHANGE 2026-12-14 in `payroll-calculation.ts`; owner approved the top-up and the 50% rule the same day):**
+  - Commission-based: "Minimum wage top-up" = minimum × paid-days ratio − fixed pay − the month's incentive lines, if positive. Counts for PF (both bases), ESI, PT and income tax (taken once).
+  - Code basis: incentive not ticked for PF (`VariablePayments.remuneration`) joins total pay in the 50% rule.
+  - Agents: payroll refuses (`COMMISSION_AGENT`) and runs skip them. Commission without a minimum: `MINIMUM_WAGE_MISSING`.
+  - Salaried people with no incentive lines are unchanged (golden cases pass).
+- **Screens:** the page is now "Claims & Incentive Pay"; the Incentives payout table shows the payroll status. Mobile 1.0.4+5: My incentives shows "To be paid in the … payslip" or where it was paid.
+- **Tests:** `approved-changes.test.ts` (top-up, pro-rating, PF-ticked commission, 50% rule), `pay-lines.test.ts`, integration `hr-incentive-payroll` (11 tests: pay basis, defaults, held then allocated, Mark paid refused, top-up payslip, paid sync, quarterly paid separately, agent refused, other company, external HRMS), mobile `incentive_payment_status_test.dart`.
+- **Not done yet:** tax on one-off pay setting (spread vs take at once), a wage register warning for repeated top-ups, the employee import column, demo data, and phase 2. CA questions 29 to 32 in launch-plan.md.

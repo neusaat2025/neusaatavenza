@@ -12,9 +12,11 @@ type Db = Prisma.TransactionClient | typeof prisma;
 
 export const PAY_PERSON = {
   userId: true, employeeCode: true, status: true, employmentType: true, workLocationId: true, user: { select: { name: true, role: true } },
+  payBasis: true, minimumMonthlyWage: true,
 } satisfies Prisma.EmployeeProfileSelect;
 export interface PayPerson {
   userId: string; employeeCode: string; status: string; employmentType: EmploymentType; workLocationId: string | null; user: { name: string; role: Role };
+  payBasis?: "salaried" | "commission" | "agent"; minimumMonthlyWage?: Prisma.Decimal | null;
 }
 export interface PayPeriod { month: number; year: number; from: string; to: string }
 

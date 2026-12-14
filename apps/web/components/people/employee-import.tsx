@@ -12,14 +12,19 @@ import { downloadExcelTemplate, readExcelTemplate } from "@/lib/excel";
 import { errorText } from "@/lib/hr";
 import { employeeImport, type ImportResult } from "@/lib/hrTools";
 
-const SIGNATURE = "NEUSAAT_AVENZA_EMPLOYEES_V1";
+/** V2 (2026-12-14) adds pay basis and minimum wage. Sheets downloaded before still upload. */
+const SIGNATURE = "NEUSAAT_AVENZA_EMPLOYEES_V2";
+const SIGNATURE_V1 = "NEUSAAT_AVENZA_EMPLOYEES_V1";
 /** Sheet column, then the field the API reads. */
 export const IMPORT_COLUMNS: Array<[header: string, field: string]> = [
   ["Name", "name"], ["Email", "email"], ["Access", "role"], ["Employee code", "employeeCode"], ["Joining date", "joiningDate"],
   ["Designation", "designation"], ["Department", "department"], ["Division", "division"], ["Grade", "grade"], ["Work location", "workLocation"],
   ["Category", "category"], ["Reports to", "manager"], ["Employment type", "employmentType"], ["Phone", "phone"], ["Date of birth", "dateOfBirth"], ["Gender", "gender"],
+  ["Pay basis", "payBasis"], ["Minimum monthly wage", "minimumMonthlyWage"],
 ];
 const HEADERS = IMPORT_COLUMNS.map(([h]) => h);
+/** The V1 sheet had the same columns without the last two. */
+export const TEMPLATE_HEADERS: Record<string, string[]> = { [SIGNATURE]: HEADERS, [SIGNATURE_V1]: HEADERS.slice(0, -2) };
 
 /** Sheet rows to API rows, skipping rows with nothing in them. */
 export function toImportRows(sheet: Array<Record<string, string>>, sheetRows: number[]) {
@@ -48,6 +53,7 @@ function downloadTemplate() {
         "Department, division, grade, work location and category: use the name or code from HR setup.",
         "Reports to: the email or employee code of a manager or admin, already in the company or higher up in this sheet with Access 'manager'.",
         "Identity and bank numbers are not imported. Add them on each employee's record, where they are kept encrypted.",
+        "Pay basis: salaried (or empty), commission for someone topped up to the minimum wage (then give the minimum monthly wage), or agent for a commission agent paid outside payroll. Agents need the built-in payroll.",
       ],
       columns: [
         { column: "Name", required: true, type: "Text", description: "Full name (not needed for an existing user)", example: "Anand Pillai" },
@@ -58,6 +64,8 @@ function downloadTemplate() {
         { column: "Reports to", required: false, type: "Text", description: "Manager's email or employee code", example: "manager@company.com" },
         { column: "Employment type", required: false, type: "Choice", description: "full time, part time, contract or intern", example: "full time" },
         { column: "Date of birth", required: false, type: "Date", description: "2000-12-31 or 31/12/2000", example: "" },
+        { column: "Pay basis", required: false, type: "Choice", description: "salaried, commission or agent. Empty means salaried", example: "salaried" },
+        { column: "Minimum monthly wage", required: false, type: "Number", description: "Rupees a month, for commission only: the state's minimum for the job", example: "" },
       ],
     },
   });
@@ -73,7 +81,7 @@ export function EmployeeImport({ onClose }: { onClose: () => void }) {
   const read = useMutation({
     mutationFn: async (f: File) => {
       setFile(null); setErrors([]); setCheck(null);
-      const sheet = await readExcelTemplate(f, SIGNATURE, HEADERS);
+      const sheet = await readExcelTemplate(f, [SIGNATURE, SIGNATURE_V1], TEMPLATE_HEADERS);
       if (!sheet.ok) { setErrors([sheet.error]); return; }
       const parsed = toImportRows(sheet.rows, sheet.rowNumbers);
       if (!parsed.rows.length) { setErrors(["The sheet has no filled rows."]); return; }

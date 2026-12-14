@@ -93,10 +93,17 @@ const ProfileFields = {
   bankAccount: secret(/^\d{6,18}$/, "Account number has 6 to 18 digits"),
 };
 
+/** The notified minimum wage for the person's state and job, which a commission-based month is topped up to. */
+const minimumMonthlyWage = z.number().positive("Enter a minimum wage above 0").max(1_000_000).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, "Use up to 2 decimals");
+const PayBasisField = z.enum(["salaried", "commission", "agent"]);
+
 export const CreateEmployee = z
   .object({
     ...ProfileFields,
     joiningDate: day,
+    /** Salaried when left out. Commission needs the minimum wage; an agent needs the built-in payroll. */
+    payBasis: PayBasisField.optional(),
+    minimumMonthlyWage: minimumMonthlyWage.optional(),
     /** Given for an existing user, who keeps their email, role and login. */
     userId: z.string().min(1).max(64).optional(),
     name: z.string().trim().min(2).max(120).optional(),
@@ -110,11 +117,9 @@ export const CreateEmployee = z
 
 /** Email, code and role are fixed here: email never changes once set, as in HRMS. */
 const dailyWageRate = z.number().positive("Enter a daily rate above 0").max(100_000).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, "Use up to 2 decimals");
-/** The notified minimum wage for the person's state and job, which a commission-based month is topped up to. */
-const minimumMonthlyWage = z.number().positive("Enter a minimum wage above 0").max(1_000_000).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, "Use up to 2 decimals");
 export const UpdateEmployee = z.object({
   ...ProfileFields, name: z.string().trim().min(2).max(120).optional(), joiningDate: day.optional(), dailyWageRate: dailyWageRate.optional(),
-  payBasis: z.enum(["salaried", "commission", "agent"]).optional(),
+  payBasis: PayBasisField.optional(),
   minimumMonthlyWage: minimumMonthlyWage.nullable().optional(),
   /** Needed to make someone a commission agent or an employee again. */
   payBasisReason: z.string().trim().min(5, "Say why, in a few words").max(300).optional(),
@@ -294,6 +299,15 @@ export async function createEmployeeTx(tx: Tx, actor: AuthContext, input: z.infe
     }
     await assertMasters(tx, tenantId, fields);
     if (fields.managerId) await assertManager(tx, tenantId, fields.managerId, user.id);
+    if (fields.payBasis === "commission" && !fields.minimumMonthlyWage) {
+      throw new HrError(400, "MINIMUM_WAGE_REQUIRED", "Enter the minimum monthly wage for a commission-based employee. Their pay is topped up to it in a weak month.", { field: "minimumMonthlyWage" });
+    }
+    if (fields.payBasis === "agent") {
+      const { builtInPayActive } = await import("./payroll/expense-payroll.service.js");
+      if (!(await builtInPayActive(tx, tenantId))) {
+        throw new HrError(409, "AGENT_NEEDS_PAYROLL", "Commission agents are paid from the built-in payroll's agent payouts, which this company does not use.", { field: "payBasis" });
+      }
+    }
 
     if (employeeCode && (await tx.employeeProfile.findFirst({ where: { tenantId, employeeCode }, select: { id: true } }))) {
       throw new HrError(409, "CODE_IN_USE", "That employee code is already used.");

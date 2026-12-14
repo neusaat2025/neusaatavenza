@@ -353,6 +353,27 @@ describe.skipIf(!url)("HR part 4 (real database)", async () => {
       expect((await ok(imp("admin", rows, true))).problemCount).toBe(4);
     });
 
+    it("imports the pay basis and minimum wage, and refuses what payroll could not pay", async () => {
+      const rows = [
+        person("pb1", { payBasis: "Commission based", minimumMonthlyWage: "₹12,000" }),
+        person("pb2", { payBasis: "commission" }),
+        person("pb3", { minimumMonthlyWage: "9000" }),
+        person("pb4", { payBasis: "bonus" }),
+        person("pb5", { payBasis: "agent" }), // this company has no built-in payroll
+        person("pb6", { payBasis: "commission", minimumMonthlyWage: "twelve" }),
+        person("pb7", { payBasis: "Salaried" }),
+      ];
+      const preview = await ok(imp("admin", rows, true));
+      expect(preview.problems.map((p: { row: number }) => p.row)).toEqual([1, 2, 3, 4, 5]);
+      expect(preview.problems.map((p: { message: string }) => p.message).join(" | ")).toMatch(
+        /minimum monthly wage for a commission-based.*only for commission-based.*salaried, commission or agent.*built-in payroll.*minimumMonthlyWage/,
+      );
+      await ok(imp("admin", [rows[0]!, rows[6]!]));
+      const pb1 = await prisma.employeeProfile.findFirstOrThrow({ where: { user: { email: mail("pb1") } } });
+      expect([pb1.payBasis, Number(pb1.minimumMonthlyWage)]).toEqual(["commission", 12000]);
+      expect((await prisma.employeeProfile.findFirstOrThrow({ where: { user: { email: mail("pb7") } } })).payBasis).toBe("salaried");
+    });
+
     it("refuses managers who report to each other, and more people than the plan allows", async () => {
       const loop = [person("ma", { role: "manager", manager: mail("mb") }), person("mb", { role: "manager", manager: mail("ma") })];
       expect((await ok(imp("admin", loop, true))).problems).toHaveLength(2);

@@ -293,7 +293,7 @@ A client asked how HR and payroll work for people paid on incentive or commissio
   - Salaried people with no incentive lines are unchanged (golden cases pass).
 - **Screens:** the page is now "Claims & Incentive Pay"; the Incentives payout table shows the payroll status. Mobile: My incentives shows "To be paid in the … payslip" or where it was paid.
 - **Tests:** `approved-changes.test.ts` (top-up, pro-rating, PF-ticked commission, 50% rule), `pay-lines.test.ts`, integration `hr-incentive-payroll` (11 tests: pay basis, defaults, held then allocated, Mark paid refused, top-up payslip, paid sync, quarterly paid separately, agent refused, other company, external HRMS), mobile `incentive_payment_status_test.dart`.
-- **Not done yet:** tax on one-off pay setting (spread vs take at once), a wage register warning for repeated top-ups, the employee import column, demo data. CA questions 29 to 32 in launch-plan.md.
+- **Not done yet:** tax on one-off pay setting (spread vs take at once), a wage register warning for repeated top-ups (the setting, import column and demo data are done). CA questions 29 to 32 in launch-plan.md.
 - Shipped in 5d7ff48 (deployed 2026-12-14).
 
 ## Commission agents, paid outside payroll with TDS (2026-12-14, phase 2)
@@ -325,3 +325,9 @@ A client asked how HR and payroll work for people paid on incentive or commissio
   - Every payslip now records `source.oneOffTax {taxable, taken}`. When an earlier payslip of the year has none, the tax on earlier one-offs counts as already taken.
   - Spread is part of the payslip's settings key, so generated payslips need generating again after a switch (`SETTINGS_CHANGED`).
 - **Agents' claims:** an agent's approved travel claims and expenses are always paid separately (`targetFor`), even in payslip mode. They wait in Claims & Incentive Pay › Payments (bank sheet and Mark paid), with no TDS. Commission TDS is only on incentive payouts.
+
+## Pay basis in the employee import (2026-12-14)
+
+- The employee template is now `NEUSAAT_AVENZA_EMPLOYEES_V2`, with two new columns at the end: **Pay basis** (salaried, commission or agent; blank means salaried) and **Minimum monthly wage**. Old V1 files are still read (`TEMPLATE_HEADERS`).
+- The import refuses a row when the pay basis is unknown, when an agent is imported into a company without built-in payroll, when a minimum wage is given for someone not commission-based, or when a commission-based person has no minimum wage.
+- `CreateEmployee` takes `payBasis` and `minimumMonthlyWage`. Creating one by API gives the same checks (`MINIMUM_WAGE_REQUIRED` 400, `AGENT_NEEDS_PAYROLL` 409).

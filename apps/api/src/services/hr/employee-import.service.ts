@@ -23,6 +23,7 @@ export const ImportRow = z
   .object({
     name: cell, email: cell, role: cell, employeeCode: cell, joiningDate: cell, designation: cell, department: cell, division: cell,
     grade: cell, workLocation: cell, category: cell, manager: cell, employmentType: cell, phone: cell, dateOfBirth: cell, gender: cell,
+    payBasis: cell, minimumMonthlyWage: cell,
   })
   .strict();
 export const ImportEmployees = z.object({ rows: z.array(ImportRow).min(1).max(1000), preview: z.boolean().default(false) }).strict();
@@ -39,6 +40,16 @@ export function importDate(v: string | undefined): string | undefined {
 const norm = (v: string) => v.trim().toLowerCase().replace(/[\s-]+/g, "_");
 const ROLES = ["employee", "mr", "manager"] as const;
 const TYPES = ["full_time", "part_time", "contract", "intern"] as const;
+/** What people write in the sheet, to the pay basis. */
+const PAY_BASIS: Record<string, "salaried" | "commission" | "agent"> = {
+  salaried: "salaried", salary: "salaried", commission: "commission", commission_based: "commission", agent: "agent", commission_agent: "agent",
+};
+/** ₹12,000 or 12000.50; unreadable text is passed on to fail validation. */
+const importMoney = (v: string | undefined): number | string | undefined => {
+  if (!v) return undefined;
+  const n = Number(v.replace(/[₹,\s]/g, "").replace(/^rs\.?/i, ""));
+  return Number.isFinite(n) ? n : v;
+};
 
 type Planned = { row: number; input: z.infer<typeof CreateEmployee>; manager: { userId: string } | { row: number } | null };
 
@@ -81,6 +92,11 @@ async function plan(actor: AuthContext, rows: Row[]) {
     : [];
   const managerInCompany = (ref: string) => managers.find((m) => m.email === ref.toLowerCase() || m.employeeProfile?.employeeCode === ref.toUpperCase());
 
+  // Agents are paid from the built-in payroll's agent payouts: checked once, only when the sheet has one.
+  const agentsAllowed = rows.some((r) => r.payBasis && PAY_BASIS[norm(r.payBasis)] === "agent")
+    ? await (await import("./payroll/expense-payroll.service.js")).builtInPayActive(prisma, tenantId)
+    : true;
+
   const seenEmail = new Map<string, number>(), seenCode = new Map<string, number>();
   const planned: Planned[] = [];
   rows.forEach((r, row) => {
@@ -107,6 +123,12 @@ async function plan(actor: AuthContext, rows: Row[]) {
     const employmentType = r.employmentType ? norm(r.employmentType) : undefined;
     if (employmentType && !(TYPES as readonly string[]).includes(employmentType)) return fail(`The employment type must be ${TYPES.join(", ")}.`);
 
+    const payBasis = r.payBasis ? PAY_BASIS[norm(r.payBasis)] : undefined;
+    if (r.payBasis && !payBasis) return fail("The pay basis must be salaried, commission or agent.");
+    if (payBasis === "agent" && !agentsAllowed) return fail("Commission agents need the built-in payroll, which this company does not use.");
+    if (payBasis !== "commission" && r.minimumMonthlyWage) return fail("A minimum monthly wage is only for commission-based people.");
+    if (payBasis === "commission" && !r.minimumMonthlyWage) return fail("Enter the minimum monthly wage for a commission-based person.");
+
     const lookups: Array<[string | undefined, (v: string) => string | undefined, string, string]> = [
       [r.department, department, "department", "departmentId"], [r.division, division, "division", "divisionId"],
       [r.grade, grade, "grade", "gradeId"], [r.workLocation, location, "work location", "workLocationId"], [r.category, category, "category", "categoryId"],
@@ -124,6 +146,7 @@ async function plan(actor: AuthContext, rows: Row[]) {
       ...(code ? { employeeCode: code } : {}),
       joiningDate: importDate(r.joiningDate), designation: r.designation, phone: r.phone, gender: r.gender,
       dateOfBirth: importDate(r.dateOfBirth), employmentType, ...ids,
+      ...(payBasis ? { payBasis } : {}), ...(r.minimumMonthlyWage ? { minimumMonthlyWage: importMoney(r.minimumMonthlyWage) } : {}),
     });
     if (!parsed.success) {
       const issue = parsed.error.issues[0]!;

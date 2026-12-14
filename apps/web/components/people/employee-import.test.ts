@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IMPORT_COLUMNS, toImportRows } from "./employee-import";
+import { IMPORT_COLUMNS, TEMPLATE_HEADERS, toImportRows } from "./employee-import";
 
 describe("employee import sheet", () => {
   it("maps the sheet's columns to the API's fields, skipping empty rows and empty cells", () => {
@@ -19,7 +19,14 @@ describe("employee import sheet", () => {
   it("covers every field the API accepts", () => {
     expect(IMPORT_COLUMNS.map(([, f]) => f).sort()).toEqual([
       "category", "dateOfBirth", "department", "designation", "division", "email", "employeeCode", "employmentType",
-      "gender", "grade", "joiningDate", "manager", "name", "phone", "role", "workLocation",
+      "gender", "grade", "joiningDate", "manager", "minimumMonthlyWage", "name", "payBasis", "phone", "role", "workLocation",
     ]);
+  });
+
+  it("still takes sheets downloaded before the pay basis columns, and maps the new ones", () => {
+    expect(TEMPLATE_HEADERS.NEUSAAT_AVENZA_EMPLOYEES_V1).toHaveLength(16);
+    expect(TEMPLATE_HEADERS.NEUSAAT_AVENZA_EMPLOYEES_V2!.slice(-2)).toEqual(["Pay basis", "Minimum monthly wage"]);
+    const { rows } = toImportRows([{ Email: "amit@x.test", "Pay basis": "commission", "Minimum monthly wage": "12000" }] as never, [2]);
+    expect(rows).toEqual([{ email: "amit@x.test", payBasis: "commission", minimumMonthlyWage: "12000" }]);
   });
 });

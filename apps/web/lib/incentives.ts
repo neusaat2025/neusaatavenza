@@ -27,9 +27,9 @@ export interface Payout {
   /** Where the approved amount is in payroll, for companies that pay incentives through it. */
   payment?: PayoutPayment | null;
 }
-export interface PayoutPayment { state: "held" | "waiting" | "in_payroll" | "paid"; label: string; amount: number }
-/** Paid in a payslip, so it is not marked paid by hand. */
-export const paidThroughPayroll = (p: Pick<Payout, "payment">) => p.payment?.state === "in_payroll";
+export interface PayoutPayment { state: "held" | "waiting" | "in_payroll" | "paid"; label: string; amount: number; agent?: boolean }
+/** Paid in a payslip, or a commission agent's paid after TDS from Agent payouts: not marked paid here. */
+export const paidThroughPayroll = (p: Pick<Payout, "payment">) => p.payment?.state === "in_payroll" || !!p.payment?.agent;
 export interface Period { key: string; label: string; start: string; end: string }
 
 const post = (body: object = {}) => ({ method: "POST" as const, body });

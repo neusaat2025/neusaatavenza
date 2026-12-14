@@ -317,6 +317,7 @@ model Tenant {
   hrGradeTravelRates HrGradeTravelRate[]
   hrPayMappings      HrPayMapping[]
   hrPayLines         HrPayLine[]
+  hrAgentPayouts     HrAgentPayout[]
   hrPayrolls         HrPayroll[]
   hrWageRegister     HrWageRegister[]
   hrFinancialYears   HrFinancialYear[]
@@ -1570,6 +1571,8 @@ model IncentivePayout {
   tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   scheme IncentiveScheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
   rep    User            @relation("RepPayouts", fields: [repId], references: [id], onDelete: NoAction)
+  /// Commission agents only: the payout after TDS.
+  agentPayout HrAgentPayout?
 
   @@unique([schemeId, repId])
   @@index([tenantId, repId])
@@ -6877,6 +6880,45 @@ model HrPayMapping {
 }
 
 /// One payment from an approved travel claim or expense (HRMS avenza_payments).
+enum HrAgentPayoutState {
+  waiting
+  paid
+}
+
+/// A commission agent's approved incentive, paid outside payroll after TDS on
+/// commission (s.194H). One per incentive payout; the amounts never change.
+model HrAgentPayout {
+  id                String             @id @default(cuid())
+  tenantId          String
+  userId            String
+  incentivePayoutId String             @unique
+  /// The year the financial year starts: 2026 for 2026-27.
+  financialYear     Int
+  /// The day it was approved, which is the day it is credited for TDS.
+  creditedOn        DateTime           @db.Date
+  gross             Decimal            @db.Decimal(12, 2)
+  /// The rate used: with or without a PAN on file at the time.
+  tdsRate           Decimal            @db.Decimal(5, 2)
+  tds               Decimal            @db.Decimal(12, 2)
+  net               Decimal            @db.Decimal(12, 2)
+  panOnFile         Boolean
+  /// Section as printed on the report, from the company setting.
+  section           String
+  state             HrAgentPayoutState @default(waiting)
+  paidOn            DateTime?          @db.Date
+  paidRef           String?
+  paidById          String?
+  createdById       String?
+  createdAt         DateTime           @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  incentivePayout IncentivePayout @relation(fields: [incentivePayoutId], references: [id], onDelete: NoAction)
+
+  @@index([tenantId, userId, financialYear])
+  @@index([tenantId, state])
+  @@index([tenantId, creditedOn])
+}
+
 model HrPayLine {
   id            String         @id @default(cuid())
   tenantId      String

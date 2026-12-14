@@ -6,6 +6,7 @@ import { Rules, computePayout, type RepMeasures } from "./incentive-rules.js";
 import { productAchievement, totalAchievement } from "./sales-target-detail.service.js";
 import { targetSettings } from "./sales-target.service.js";
 import { allocateIncentive, paymentStatusFor, syncIncentivesPaid } from "./hr/payroll/expense-payroll.service.js";
+import { agentPaymentStatusFor } from "./hr/payroll/agent-payouts.service.js";
 import { lockPay } from "./hr/payroll/pay-lock.js";
 import { TARGET_PERIOD_TYPES, periodFromKey, type TargetPeriod, type TargetPeriodType } from "./target-period.js";
 
@@ -242,7 +243,7 @@ export async function listPayouts(actor: AuthContext, schemeId: string, manager:
     where: { tenantId: actor.tenantId, schemeId, ...(scope ? { repId: { in: scope } } : {}) },
     include: PAYOUT_INCLUDE, orderBy: [{ rep: { name: "asc" } }, { id: "asc" }],
   });
-  const payment = await paymentStatusFor(actor.tenantId, "incentive", rows.map((r) => r.id));
+  const payment = await incentivePayment(actor.tenantId, rows.map((r) => r.id));
   const items = rows.map((r) => ({ ...presentPayout(r), payment: payment.get(r.id) ?? null }));
   const total = (k: "gross" | "net") => round2(items.reduce((n, p) => n + (p.status === "rejected" ? 0 : p[k]), 0));
   return { items, totals: { gross: total("gross"), net: total("net"), reps: items.length } };
@@ -294,6 +295,9 @@ export async function markPaid(actor: AuthContext, input: z.infer<typeof MarkPai
     const rows = await tx.incentivePayout.findMany({ where: { id: { in: input.ids }, tenantId: actor.tenantId }, include: { scheme: { select: { name: true, periodKey: true } } } });
     if (rows.length !== new Set(input.ids).size) throw new IncentiveError(404, "NOT_FOUND", "One of those payouts was not found.");
     if (rows.some((r) => r.status !== "approved")) throw new IncentiveError(409, "NOT_APPROVED", "Only approved payouts can be marked paid.");
+    if (await tx.hrAgentPayout.count({ where: { tenantId: actor.tenantId, incentivePayoutId: { in: input.ids } } })) {
+      throw new IncentiveError(409, "AGENT_PAYOUT", "Some of those are commission agents' payouts, paid after TDS from People › Agent payouts.");
+    }
     // A payout in a payroll month is paid with the payslip, never twice. One
     // waiting to be paid separately (or held) is paid here, in both places.
     const lines = await tx.hrPayLine.findMany({ where: { tenantId: actor.tenantId, sourceType: "incentive", sourceId: { in: input.ids }, state: { not: "void" } } });
@@ -318,6 +322,12 @@ export async function markPaid(actor: AuthContext, input: z.infer<typeof MarkPai
  * A rep's own incentives: decided payouts, and an estimate for every active
  * scheme that covers them and is still open, worked out live and not stored.
  */
+/** Where each payout is paid: payroll for employees, the agent payout (after TDS) for agents. */
+async function incentivePayment(tenantId: string, ids: string[]) {
+  const [payroll, agent] = await Promise.all([paymentStatusFor(tenantId, "incentive", ids), agentPaymentStatusFor(tenantId, ids)]);
+  return new Map<string, { state: string; label: string; amount: number }>([...payroll, ...agent]);
+}
+
 export async function myIncentives(actor: AuthContext) {
   const { tenantId, sub } = actor;
   const [payouts, open] = await Promise.all([
@@ -334,6 +344,6 @@ export async function myIncentives(actor: AuthContext) {
     const [m, name] = await Promise.all([measure(scheme, rules, [sub]), productNames(tenantId, rules)]);
     estimates.push({ scheme: presentScheme(scheme), measures: m.get(sub) && { ...m.get(sub)!, units: undefined }, result: computePayout(rules, m.get(sub)!, name) });
   }
-  const payment = await paymentStatusFor(tenantId, "incentive", payouts.map((p) => p.id));
+  const payment = await incentivePayment(tenantId, payouts.map((p) => p.id));
   return { estimates, payouts: payouts.map((p) => ({ ...presentPayout(p), scheme: p.scheme, payment: payment.get(p.id) ?? null })) };
 }

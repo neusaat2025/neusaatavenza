@@ -213,3 +213,27 @@ export const expensePay = {
   markPaid: (body: { lineIds: string[]; paidOn: string; reference: string }) => api<{ paid: number }>("/hr-payroll/expense-pay/payouts/paid", send("POST", body)),
   payoutSheet: () => apiBlob("/hr-payroll/expense-pay/payout-sheet"),
 };
+
+/** TDS on an agent's commission: company settings (CA confirms). */
+export interface AgentTdsSettings { rateWithPan: number; rateWithoutPan: number; yearThreshold: number; section: string }
+export interface AgentPayout {
+  id: string; userId: string; name: string; employeeCode: string; bankOnFile: boolean; scheme: string; periodKey: string;
+  creditedOn: string; gross: number; tdsRate: number; tds: number; net: number; panOnFile: boolean; section: string;
+  state: "waiting" | "paid"; paidOn: string | null; paidRef: string | null;
+}
+export interface AgentPayoutList { items: AgentPayout[]; totals: { gross: number; tds: number; net: number }; settings: AgentTdsSettings }
+
+/** Commission agents: approved incentives after TDS, paid outside payroll. */
+export const agentPay = {
+  list: (state: "waiting" | "paid") => api<AgentPayoutList>("/hr-payroll/agent-payouts", { query: { state } }),
+  saveSettings: (body: { settings: AgentTdsSettings; reason: string }) => api<AgentTdsSettings>("/hr-payroll/agent-payouts/settings", send("PUT", body)),
+  markPaid: (body: { ids: string[]; paidOn: string; reference: string }) => api<{ paid: number }>("/hr-payroll/agent-payouts/paid", send("POST", body)),
+  sheet: () => apiBlob("/hr-payroll/agent-payouts/sheet"),
+  tdsReport: (year: number, quarter: number) => apiBlob(`/hr-payroll/agent-payouts/tds-report?year=${year}&quarter=${quarter}`),
+};
+
+/** The financial year (start year) and quarter of a YYYY-MM-DD day: Q1 is April to June. */
+export function financialQuarter(day: string) {
+  const [y, m] = day.split("-").map(Number) as [number, number];
+  return { year: m >= 4 ? y : y - 1, quarter: m >= 4 ? Math.floor((m - 4) / 3) + 1 : 4 };
+}

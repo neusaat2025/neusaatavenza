@@ -100,7 +100,7 @@ export async function loadPerson(db: Db, tenantId: string, userId: string) {
     where: { tenantId, userId },
     select: {
       status: true, joiningDate: true, confirmationDate: true, probationEndDate: true,
-      gradeId: true, departmentId: true, workLocationId: true, wfhLeaveEligible: true,
+      gradeId: true, departmentId: true, workLocationId: true, wfhLeaveEligible: true, payBasis: true,
     },
   });
   if (!profile) throw new HrError(404, "NO_EMPLOYEE_RECORD", "There is no employee record for this person yet. Ask your HR team to add it.");
@@ -403,6 +403,8 @@ export async function applyForLeave(actor: AuthContext, input: z.infer<typeof Ap
     await lockEmployee(tx, userId);
     const person = await loadPerson(tx, tenantId, userId);
     if (person.status !== "active") throw new HrError(403, "NOT_ACTIVE", "Only active employees can take leave.");
+    // A commission agent is not an employee, so has no paid leave.
+    if (person.payBasis === "agent") throw new HrError(409, "AGENT_NO_LEAVE", "Commission agents are not employees, so they have no leave.");
     const today = await tenantToday(tx, tenantId);
     const days = await countDays(tx, tenantId, person, today, input);
     const entry = (await computeLedger(tx, tenantId, userId, person, yearOf(input.startDate), today)).find((e) => e.balance.leaveType === input.leaveType)!;

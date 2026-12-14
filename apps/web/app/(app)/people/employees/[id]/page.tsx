@@ -14,7 +14,7 @@ import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import {
-  PAY_BASIS_LABEL, PAY_BASIS_OPTIONS, ROLE_LABEL, SIGN_IN_TONE, STAFF_TYPE_OPTIONS, STATUS_LABEL, STATUS_TONE, TYPE_LABEL, canRestoreSignIn, changedFields, errorText, fmtDay, hr,
+  PAY_BASIS_LABEL, PAY_BASIS_OPTIONS, ROLE_LABEL, needsPayBasisReason, SIGN_IN_TONE, STAFF_TYPE_OPTIONS, STATUS_LABEL, STATUS_TONE, TYPE_LABEL, canRestoreSignIn, changedFields, errorText, fmtDay, hr,
   isIfsc, signInLabel, toForm, type EmployeeRecord, type EmploymentStatus,
 } from "@/lib/hr";
 import { documents, latestPhoto } from "@/lib/hrTools";
@@ -56,7 +56,7 @@ const SECTIONS: Array<{ title: string; hint?: string; inputs: Input[] }> = [
 ];
 const SECRETS = [{ name: "aadhaar", label: "Aadhaar" }, { name: "pan", label: "PAN" }, { name: "bankAccount", label: "Bank account number" }] as const;
 const FORM_KEYS = [
-  "wfhLeaveEligible", "name", "designation", "employmentType", "dailyWageRate", "payBasis", "minimumMonthlyWage", "departmentId", "divisionId", "gradeId", "workLocationId", "managerId",
+  "wfhLeaveEligible", "name", "designation", "employmentType", "dailyWageRate", "payBasis", "payBasisReason", "minimumMonthlyWage", "departmentId", "divisionId", "gradeId", "workLocationId", "managerId",
   ...SECTIONS.flatMap((s) => s.inputs.map((i) => i.name)), ...SECRETS.map((s) => s.name),
 ];
 
@@ -161,7 +161,7 @@ function Employee() {
         <DocumentsPanel userId={e.id} myId={me?.id} canAdd={can("hr_employees", "write")} canVerify={can("hr_employees", "write")} canDelete={can("hr_employees", "full")} />
       )}
       {/* Salary, as on the HRMS employee page. Its own permission: seeing salaries is more sensitive than a record. */}
-      {companyPay && can("hr_compensation", "read") && e.employmentType !== "wage" && (
+      {companyPay && can("hr_compensation", "read") && e.employmentType !== "wage" && full?.payBasis !== "agent" && (
         <SalaryPanel userId={e.id} canEdit={can("hr_compensation", "write") && (me?.id !== e.id || isOwner)} />
       )}
       {(me?.role === "admin" || me?.role === "super_admin") && can("hr_roles", "full") && <PersonRoles userId={e.id} />}
@@ -247,6 +247,14 @@ function EditEmployee({ employee, onClose }: { employee: EmployeeRecord; onClose
             : <SelectInput form={form} set={set} name="employmentType" label="Employment type" options={STAFF_TYPE_OPTIONS} />}
           {employee.employmentType !== "wage" && (
             <SelectInput form={form} set={set} name="payBasis" label="Pay basis" options={PAY_BASIS_OPTIONS} />
+          )}
+          {needsPayBasisReason(employee.payBasis, form.payBasis) && (
+            <TextInput
+              form={form} set={set} name="payBasisReason" label="Reason for the change" required
+              hint={form.payBasis === "agent"
+                ? "An agent is not an employee: no payroll, PF or ESI. Their salary ends today, and approved incentives are paid from Agent payouts after TDS."
+                : "They go back into payroll. Give them a salary before the next payroll run."}
+            />
           )}
           {employee.employmentType !== "wage" && (form.payBasis === "commission" || form.minimumMonthlyWage) && (
             <TextInput

@@ -219,6 +219,8 @@ export async function setEmployeeCtc(actor: AuthContext, userId: string, input: 
   return prisma.$transaction(async (tx) => {
     const employee = await assertEmployee(tx, tenantId, userId);
     await lockSalary(tx, userId);
+    const basis = await tx.employeeProfile.findFirst({ where: { tenantId, userId }, select: { payBasis: true } });
+    if (basis?.payBasis === "agent") throw new HrError(409, "AGENT_NO_SALARY", `${employee.name} is a commission agent, paid on commission outside payroll, so has no salary.`);
     const ids = input.components.map((c) => c.componentId);
     if ((await tx.hrCtcComponent.count({ where: { tenantId, id: { in: ids } } })) !== ids.length) {
       throw new HrError(400, "UNKNOWN_COMPONENT", "One of those components was not found.", { field: "components" });

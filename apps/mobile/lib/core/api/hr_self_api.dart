@@ -698,7 +698,7 @@ class IncentivePayout {
   String? get paidText {
     final r = paidReference;
     if (r == null) return null;
-    return r.startsWith('Paid in') ? r : 'Ref. $r';
+    return r.startsWith('Paid ') ? r : 'Ref. $r';
   }
 
   factory IncentivePayout.fromJson(Map<String, dynamic> j) {

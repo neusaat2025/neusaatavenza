@@ -125,7 +125,7 @@ export const hrEmployeeRoutes: FastifyPluginAsync = async (app) => {
     const body = parse(UpdateEmployee, req.body);
     const fields = await updateEmployee(actorOf(req), idOf(req), body);
     // Pay basis decides how payroll treats them, so its new value is kept for the history.
-    await audit(req, "employee_updated", idOf(req), { fields, ...(body.payBasis ? { payBasis: body.payBasis } : {}), ...(body.minimumMonthlyWage !== undefined ? { minimumMonthlyWage: body.minimumMonthlyWage } : {}) });
+    await audit(req, "employee_updated", idOf(req), { fields, ...(body.payBasis ? { payBasis: body.payBasis } : {}), ...(body.minimumMonthlyWage !== undefined ? { minimumMonthlyWage: body.minimumMonthlyWage } : {}), ...(body.payBasisReason ? { payBasisReason: body.payBasisReason } : {}) });
     return getEmployee(actorOf(req), idOf(req));
   });
 

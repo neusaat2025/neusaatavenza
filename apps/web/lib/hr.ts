@@ -54,8 +54,9 @@ export const PAY_BASIS_LABEL: Record<PayBasis, string> = {
   commission: "Commission-based (topped up to the minimum wage)",
   agent: "Commission agent (paid outside payroll)",
 };
-/** Agents come later, with their own payouts and TDS on commission. */
-export const PAY_BASIS_OPTIONS = (["salaried", "commission"] as const).map((value) => ({ value, label: PAY_BASIS_LABEL[value] }));
+export const PAY_BASIS_OPTIONS = (["salaried", "commission", "agent"] as const).map((value) => ({ value, label: PAY_BASIS_LABEL[value] }));
+/** Becoming an agent, or no longer one, needs a reason: it takes the person in or out of payroll. */
+export const needsPayBasisReason = (before: string | undefined, after: string | undefined) => !!before && !!after && before !== after && (before === "agent" || after === "agent");
 
 /** Admins get the whole record; managers get work details of their own team. */
 export type EmployeeDetail = { access: "full"; employee: EmployeeRecord } | { access: "team"; employee: EmployeeSummary };
@@ -152,7 +153,7 @@ export function changedFields(before: Record<string, string>, after: Record<stri
   for (const [key, value] of Object.entries(after)) {
     if (value === before[key]) continue;
     const blank = value.trim() === "";
-    if (blank && ["name", "joiningDate", "employmentType", "noticePeriodDays", "dailyWageRate", "payBasis"].includes(key)) continue;
+    if (blank && ["name", "joiningDate", "employmentType", "noticePeriodDays", "dailyWageRate", "payBasis", "payBasisReason"].includes(key)) continue;
     out[key] = YES_NO_FIELDS.includes(key) ? value === "true" : blank ? null : NUMBER_FIELDS.includes(key) ? Number(value) : value;
   }
   return out;

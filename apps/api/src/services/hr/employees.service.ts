@@ -114,9 +114,10 @@ const dailyWageRate = z.number().positive("Enter a daily rate above 0").max(100_
 const minimumMonthlyWage = z.number().positive("Enter a minimum wage above 0").max(1_000_000).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, "Use up to 2 decimals");
 export const UpdateEmployee = z.object({
   ...ProfileFields, name: z.string().trim().min(2).max(120).optional(), joiningDate: day.optional(), dailyWageRate: dailyWageRate.optional(),
-  /** Commission agents, paid outside payroll, come later. */
-  payBasis: z.enum(["salaried", "commission"]).optional(),
+  payBasis: z.enum(["salaried", "commission", "agent"]).optional(),
   minimumMonthlyWage: minimumMonthlyWage.nullable().optional(),
+  /** Needed to make someone a commission agent or an employee again. */
+  payBasisReason: z.string().trim().min(5, "Say why, in a few words").max(300).optional(),
 }).strict();
 
 /**
@@ -340,6 +341,33 @@ function assertCanActOn(actor: AuthContext, target: { role: string }) {
   }
 }
 
+/**
+ * A commission agent is not an employee: never in payroll, paid on commission
+ * after TDS. Moving someone in or out needs a reason (audited by the route)
+ * and nothing left to pay the old way. Becoming an agent ends the current
+ * salary from today; the history stays.
+ */
+async function changeAgentStatus(tx: Tx, actor: AuthContext, userId: string, to: string, reason: string | undefined) {
+  const { tenantId } = actor;
+  // Loaded here: payroll imports this module.
+  const [{ builtInPayActive }, { tenantToday, toDate }] = await Promise.all([import("./payroll/expense-payroll.service.js"), import("./leave.service.js")]);
+  if (!reason) throw new HrError(400, "REASON_REQUIRED", "Give a reason for changing whether this person is a commission agent.", { field: "payBasisReason" });
+  if (to === "agent") {
+    if (!(await builtInPayActive(tx, tenantId))) {
+      throw new HrError(409, "AGENT_NEEDS_PAYROLL", "Commission agents are paid from the built-in payroll's agent payouts, which this company does not use.", { field: "payBasis" });
+    }
+    if (await tx.hrPayLine.count({ where: { tenantId, userId, state: { in: ["held", "allocated", "included"] } } })) {
+      throw new HrError(409, "PAY_WAITING", "Claims, expenses or incentives are still waiting to be paid to this person through payroll. Pay them first.", { field: "payBasis" });
+    }
+    if (await tx.hrPayroll.count({ where: { tenantId, userId, status: { in: ["generated", "reviewed", "processed"] } } })) {
+      throw new HrError(409, "PAYSLIP_OPEN", "This person has a payslip that is not yet paid. Pay or cancel it first.", { field: "payBasis" });
+    }
+    await tx.hrEmployeeCtc.updateMany({ where: { tenantId, userId, effectiveTo: null }, data: { effectiveTo: toDate(await tenantToday(tx, tenantId)) } });
+  } else if (await tx.hrAgentPayout.count({ where: { tenantId, userId, state: "waiting" } })) {
+    throw new HrError(409, "AGENT_PAYOUTS_WAITING", "Agent payouts are still waiting to be paid to this person. Pay them first.", { field: "payBasis" });
+  }
+}
+
 /** Returns the names of the changed fields, for the audit log. Values are never logged. */
 export async function updateEmployee(actor: AuthContext, userId: string, input: UpdateInput): Promise<string[]> {
   assertNotSelf(actor, userId);
@@ -359,9 +387,14 @@ export async function updateEmployee(actor: AuthContext, userId: string, input: 
     if (payBasis === "commission" && (minimum === null || minimum === undefined)) {
       throw new HrError(400, "MINIMUM_WAGE_REQUIRED", "Enter the minimum monthly wage for a commission-based employee. Their pay is topped up to it in a weak month.", { field: "minimumMonthlyWage" });
     }
+    if (input.payBasisReason !== undefined && (input.payBasis === undefined || input.payBasis === profile.payBasis)) {
+      throw new HrError(400, "NO_PAY_BASIS_CHANGE", "A reason is only needed when the pay basis changes.", { field: "payBasisReason" });
+    }
+    if (payBasis !== profile.payBasis && (payBasis === "agent" || profile.payBasis === "agent")) await changeAgentStatus(tx, actor, userId, payBasis, input.payBasisReason);
     await assertMasters(tx, tenantId, input, profile);
     if (input.managerId && input.managerId !== user.managerId) await assertManager(tx, tenantId, input.managerId, userId);
-    const split = splitInput(tenantId, userId, input);
+    const { payBasisReason: _reason, ...fields } = input;
+    const split = splitInput(tenantId, userId, fields);
     await tx.user.update({ where: { id: userId }, data: split.user });
     await tx.employeeProfile.update({
       where: { userId },

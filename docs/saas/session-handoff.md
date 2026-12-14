@@ -291,6 +291,23 @@ A client asked how HR and payroll work for people paid on incentive or commissio
   - Code basis: incentive not ticked for PF (`VariablePayments.remuneration`) joins total pay in the 50% rule.
   - Agents: payroll refuses (`COMMISSION_AGENT`) and runs skip them. Commission without a minimum: `MINIMUM_WAGE_MISSING`.
   - Salaried people with no incentive lines are unchanged (golden cases pass).
-- **Screens:** the page is now "Claims & Incentive Pay"; the Incentives payout table shows the payroll status. Mobile 1.0.4+5: My incentives shows "To be paid in the … payslip" or where it was paid.
+- **Screens:** the page is now "Claims & Incentive Pay"; the Incentives payout table shows the payroll status. Mobile: My incentives shows "To be paid in the … payslip" or where it was paid.
 - **Tests:** `approved-changes.test.ts` (top-up, pro-rating, PF-ticked commission, 50% rule), `pay-lines.test.ts`, integration `hr-incentive-payroll` (11 tests: pay basis, defaults, held then allocated, Mark paid refused, top-up payslip, paid sync, quarterly paid separately, agent refused, other company, external HRMS), mobile `incentive_payment_status_test.dart`.
-- **Not done yet:** tax on one-off pay setting (spread vs take at once), a wage register warning for repeated top-ups, the employee import column, demo data, and phase 2. CA questions 29 to 32 in launch-plan.md.
+- **Not done yet:** tax on one-off pay setting (spread vs take at once), a wage register warning for repeated top-ups, the employee import column, demo data. CA questions 29 to 32 in launch-plan.md.
+- Shipped in 5d7ff48 (deployed 2026-12-14).
+
+## Commission agents, paid outside payroll with TDS (2026-12-14, phase 2)
+
+- **Becoming an agent:** pay basis `agent` on the employee page, with a reason (`payBasisReason`, kept in the audit log).
+  - Needs the built-in payroll (`AGENT_NEEDS_PAYROLL`), nothing waiting in payroll (`PAY_WAITING`) and no unpaid payslip (`PAYSLIP_OPEN`).
+  - The current salary ends today (history kept). No salary can be set (`AGENT_NO_SALARY`), payroll refuses (`COMMISSION_AGENT`), and no leave (`AGENT_NO_LEAVE`).
+  - Back to an employee: refused while agent payouts wait (`AGENT_PAYOUTS_WAITING`).
+- **Agent payouts** (`HrAgentPayout`, migration `20261214150000_agent_payouts`; `agent-payouts.service.ts`, `agent-tds.ts`):
+  - Approving an agent's incentive credits it (one row per incentive payout), never a pay line.
+  - TDS: once the financial year's total passes the threshold, the payout takes TDS on the whole year less what was already taken (catch-up). Rounded to the rupee, never more than the payout, never a refund.
+  - Rates are a company setting in `Tenant.settings.agentTds` (2% with PAN, 20% without, ₹20,000, section "194H"). Admins change them with a reason; they apply to later approvals only.
+- **Routes** (`/hr-payroll/agent-payouts`, full payroll access): list with totals, Mark paid (date, reference), bank sheet (net amounts), quarterly TDS report (Excel with full PAN, audited), settings.
+  - Incentives' Mark paid refuses agent payouts (`AGENT_PAYOUT`). Paying here marks the incentive paid with "Paid ₹X after TDS ₹Y (ref)".
+- **Screens:** People › Agent Payouts (web). The employee page asks for the reason and hides the salary panel for agents. Mobile 1.0.3+4 shows the TDS line and the paid sentence.
+- **Tests:** `agent-tds.test.ts` (9), integration `hr-agent-payouts` (9), web `lib/agent-pay.test.ts`, mobile `incentive_payment_status_test.dart`.
+- **Mobile version:** numbered from what is on Play (build 2/1.0.2 then), so this build is 1.0.3+4.

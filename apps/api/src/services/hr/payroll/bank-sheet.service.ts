@@ -99,8 +99,15 @@ export async function claimsPayoutSheet(tenantId: string) {
   const lines = await prisma.hrPayLine.findMany({ where: { tenantId, state: "allocated", targetMonth: null, paidVia: null }, select: { userId: true, amount: true } });
   const totals = new Map<string, number>();
   for (const l of lines) totals.set(l.userId, round2((totals.get(l.userId) ?? 0) + Number(l.amount)));
+  return transferSheet(tenantId, totals, {
+    title: "Claims and expenses", filename: "Claims_Payout.xlsx", nothing: "No approved claims or expenses are waiting to be paid separately.",
+  });
+}
+
+/** A bank transfer sheet (Excel) for amounts by person, paid outside payroll. */
+export async function transferSheet(tenantId: string, totals: Map<string, number>, text: { title: string; filename: string; nothing: string }) {
   const payable = [...totals].filter(([, amount]) => amount > 0);
-  if (!payable.length) throw new HrError(404, "NOTHING_TO_PAY", "No approved claims or expenses are waiting to be paid separately.");
+  if (!payable.length) throw new HrError(404, "NOTHING_TO_PAY", text.nothing);
   const people = await prisma.user.findMany({
     where: { tenantId, id: { in: payable.map(([id]) => id) } },
     select: { id: true, name: true, employeeProfile: { select: { bankName: true, bankBranch: true, bankIfsc: true, bankAccountEnc: true } } },
@@ -122,10 +129,9 @@ export async function claimsPayoutSheet(tenantId: string) {
     throw new HrError(409, "BANK_DETAILS_UNREADABLE", `The saved bank account of ${unreadable.slice(0, 5).join(", ")}${unreadable.length > 5 ? ` and ${unreadable.length - 5} more` : ""} cannot be read. Enter it again on the employee's record.`);
   }
   const { name: company } = await companyInfo(tenantId);
-  const title = "Claims and expenses";
   return {
-    buffer: await excel(rows, company, title), people: rows.length,
-    filename: "Claims_Payout.xlsx", type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: await excel(rows, company, text.title), people: rows.length,
+    filename: text.filename, type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   };
 }
 

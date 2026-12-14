@@ -7,6 +7,7 @@ import { EXPENSE_CATEGORY_CATALOGUE, categoryCode } from "../../payroll/source-c
 import { HrError } from "../employees.service.js";
 import { dayText, tenantToday, toDate } from "../leave.service.js";
 import { lockComponents } from "./ctc.service.js";
+import { creditAgentPayout } from "./agent-payouts.service.js";
 import { lockPay } from "./pay-lock.js";
 import {
   NO_TREATMENT, choosePayMonth, correctionPlan, holdReason, lineFingerprint, rateOn, treatmentSchema, variableFromLines,
@@ -333,13 +334,17 @@ export async function allocateIncentive(tx: Tx, tenantId: string, payoutId: stri
   const net = Number(p.net);
   if (p.status !== "approved" || net <= 0) return { allocated: 0 };
   const profile = await tx.employeeProfile.findFirst({ where: { tenantId, userId: p.repId }, select: { payBasis: true } });
+  // Agents are not employees: their payout is credited with TDS on commission, outside payroll.
+  if (profile?.payBasis === "agent") {
+    const r = await creditAgentPayout(tx, tenantId, p.id, actorId);
+    return { allocated: 0, agent: r.credited };
+  }
   const lastDay = dayText(new Date(p.scheme.periodEnd.getTime() - 86_400_000));
   const approvedOn = p.decidedAt ? await tenantToday(tx, tenantId, p.decidedAt) : lastDay;
   return allocatePaySource(tx, {
     tenantId, userId: p.repId, sourceType: "incentive", sourceId: p.id, revision: 1, sourceDate: lastDay, approvedOn, actorId,
     amounts: { [p.scheme.periodType === "monthly" ? "incentive:monthly" : "incentive:periodic"]: net },
     detail: { scheme: p.scheme.name, periodKey: p.scheme.periodKey },
-    holdAll: profile?.payBasis === "agent" ? "agent" : undefined,
   });
 }
 

@@ -14,6 +14,10 @@ import {
   AddTravelRate, MarkPaid, PayoutQuery, SaveExpensePaySettings, SavePayMapping,
   addTravelRate, getExpensePayroll, listPayouts, markPaidSeparately, releaseHeld, saveExpensePaySettings, savePayMapping, setUpExpensePayDefaults,
 } from "../services/hr/payroll/expense-payroll.service.js";
+import {
+  AgentPayoutQuery, MarkAgentPaid, SaveAgentTds, TdsReportQuery,
+  agentPayoutSheet, agentTdsReport, getAgentTdsSettings, listAgentPayouts, markAgentPayoutsPaid, saveAgentTdsSettings,
+} from "../services/hr/payroll/agent-payouts.service.js";
 import { tellClaimsPaid } from "../services/hr/payroll/payroll-notify.service.js";
 import { SavePayrollSettings, getPayrollSettings, pfWagePreview, savePayrollSettings } from "../services/hr/payroll/payroll-settings.service.js";
 import {
@@ -88,6 +92,35 @@ export const hrPayrollRoutes: FastifyPluginAsync = async (app) => {
   app.get("/expense-pay/payout-sheet", { ...full, ...limited }, async (req, reply) => {
     const file = await claimsPayoutSheet(tenantOf(req));
     await audit(req, "claims_payout_sheet_downloaded", tenantOf(req), { people: file.people }, "payroll");
+    return send(reply, file, file.type);
+  });
+
+  // Commission agents: approved incentives after TDS on commission, paid outside payroll.
+  app.get("/agent-payouts", full, async (req) => listAgentPayouts(tenantOf(req), parse(AgentPayoutQuery, req.query)));
+  app.get("/agent-payouts/settings", read, async (req) => getAgentTdsSettings(tenantOf(req)));
+  // Admins only: the rates decide what is taken from agents' pay.
+  app.put("/agent-payouts/settings", { preHandler: [...guard("full"), requireAdmin] }, async (req) => {
+    const input = parse(SaveAgentTds, req.body);
+    const saved = await saveAgentTdsSettings(actorOf(req), input);
+    await audit(req, "agent_tds_settings_saved", tenantOf(req), input, "payroll_settings");
+    return saved;
+  });
+  app.post("/agent-payouts/paid", full, async (req) => {
+    const input = parse(MarkAgentPaid, req.body);
+    const result = await markAgentPayoutsPaid(actorOf(req), input);
+    await audit(req, "agent_payouts_marked_paid", tenantOf(req), { payouts: input.ids.length, reference: input.reference, paidOn: input.paidOn }, "payroll");
+    return { paid: result.paid };
+  });
+  // Account numbers and PANs, so full access, and every download is recorded.
+  app.get("/agent-payouts/sheet", { ...full, ...limited }, async (req, reply) => {
+    const file = await agentPayoutSheet(tenantOf(req));
+    await audit(req, "agent_payout_sheet_downloaded", tenantOf(req), { people: file.people }, "payroll");
+    return send(reply, file, file.type);
+  });
+  app.get("/agent-payouts/tds-report", { ...full, ...limited }, async (req, reply) => {
+    const query = parse(TdsReportQuery, req.query);
+    const file = await agentTdsReport(tenantOf(req), query);
+    await audit(req, "agent_tds_report_downloaded", tenantOf(req), { ...query, rows: file.rows }, "payroll");
     return send(reply, file, file.type);
   });
 

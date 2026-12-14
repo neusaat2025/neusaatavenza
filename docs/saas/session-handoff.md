@@ -240,3 +240,34 @@ The owner asked how approved travel, km and expenses reach payroll. On built-in 
   - Two fixes came out of it:
     - built-in payroll claim messages no longer say "HRMS";
     - approving a tour plan now re-checks the days already worked that month (`refreshAttendanceForPlan` in `attendance-sweep.ts`, called from the three approval paths in `tour-plan.ts`). Before, they waited for the nightly run.
+
+## Client location rules, per company (2026-12-14)
+
+A client company asked for two things: reps place a client's pin but cannot choose its radius, and a check-in outside the radius is refused rather than accepted for review. Both are per-company settings and are off by default.
+- **Where:** Settings › Security › "Client location rules" (`GET/PUT /admin/client-location`, admin or owner).
+  - Saving needs a reason and is audited.
+  - Stored in `Tenant.settings.clientLocation`, read through `services/client-location-policy.ts`.
+- **Who sets the radius** (`radiusEditBy`: `everyone` / `managers`):
+  - Under `managers`, a rep's new client gets the company default for its type, applied in `prepare` (client-changes.service.ts).
+  - A rep's change to an existing radius gives 403. Moving the pin still goes for approval.
+  - Approvers can set the radius while approving (`geofenceRadiusMeters` on `/client-change-requests/:id/approve`).
+  - A rep request sent before the switch has its radius dropped on approval rather than failing.
+  - "Reset these to the default" (`POST /admin/client-location/reset-radius`) brings wider radiuses back for that company only.
+- **Check-in outside the radius** (`outsideRadius`: `warn` / `block`):
+  - Under `block`, `POST /visits` refuses with 422 `outside_client_radius`, or with `location_not_accurate` when GPS is worse than `blockMaxAccuracy` (default ±50 m).
+  - The check runs after the device check and before anything is written.
+  - Distance is measured minus accuracy, using the same helper as the visit scoring.
+  - Missed and planned visits are unaffected.
+  - The approved tour-plan snapshot radius still wins for that day.
+- **Radius floor** is now 25 m for every company (migration `20261214090000_client_geofence_radius_25`). It was 50 m.
+- **Web:** the map picker hides the slider when the person can't set the radius (`clientKind` prop, `lib/clientLocation.ts`). The approval drawer has an optional radius field.
+- **Mobile 1.0.3+4:**
+  - `GET /field-days/config` now carries `clientLocation`, which the app caches offline.
+  - The picker shows a fixed radius.
+  - Under `block`, the check-in sheet offers "Refresh location" and "Correct the pin".
+  - A server refusal is shown and never queued offline.
+- **Tests:**
+  - `client-location-policy.test.ts`;
+  - the `client-location` integration test (11 tests, two companies);
+  - mobile `client_location_rules_test.dart` and the picker test.
+- **To do:** turn it on for the company that asked, once the owner names it.

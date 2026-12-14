@@ -334,8 +334,51 @@ class FieldDayTrackingPolicy {
   }
 }
 
+/// The company's rules for client pins and check-ins
+/// (API: services/client-location-policy.ts), worked out for this user.
+class ClientLocationRules {
+  const ClientLocationRules({
+    this.radiusEditable = true,
+    this.defaultRadius = const {'doctor': 100, 'chemist': 100, 'stockist': 200, 'farm': 100},
+    this.blockOutside = false,
+    this.blockMaxAccuracy = 50,
+  });
+
+  /// False where only managers and admins may set a client's radius.
+  final bool radiusEditable;
+  final Map<String, int> defaultRadius;
+  /// True where a check-in outside the client's radius is refused.
+  final bool blockOutside;
+  /// Under [blockOutside], a reading less precise than this cannot check in.
+  final int blockMaxAccuracy;
+
+  int defaultFor(String kind) => defaultRadius[kind] ?? (kind == 'stockist' ? 200 : 100);
+
+  factory ClientLocationRules.fromJson(Map<String, dynamic> j) {
+    final radii = j['defaultRadius'] is Map ? Map<String, dynamic>.from(j['defaultRadius'] as Map) : const <String, dynamic>{};
+    const fallback = ClientLocationRules();
+    return ClientLocationRules(
+      radiusEditable: j['radiusEditable'] != false,
+      defaultRadius: {
+        for (final kind in const ['doctor', 'chemist', 'stockist', 'farm'])
+          kind: (radii[kind] as num?)?.toInt() ?? fallback.defaultFor(kind),
+      },
+      blockOutside: j['outsideRadius'] == 'block',
+      blockMaxAccuracy: (j['blockMaxAccuracy'] as num?)?.toInt() ?? 50,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'radiusEditable': radiusEditable,
+        'defaultRadius': defaultRadius,
+        'outsideRadius': blockOutside ? 'block' : 'warn',
+        'blockMaxAccuracy': blockMaxAccuracy,
+      };
+}
+
 class FieldDayConfig {
   const FieldDayConfig({
+    this.clientLocation = const ClientLocationRules(),
     this.enabled = true,
     this.requireEndSelfie = false,
     this.simplifiedStops = false,
@@ -354,8 +397,12 @@ class FieldDayConfig {
   bool get batchedTransport => transportPolicy?['version'] == 1 && transportPolicy?['mode'] == 'batch_15m';
   bool get stationaryPilot => batchedTransport && transportPolicy?['stationaryPilot'] == true;
   final FieldDayTrackingPolicy policy;
+  final ClientLocationRules clientLocation;
 
   factory FieldDayConfig.fromJson(Map<String, dynamic> j) => FieldDayConfig(
+        clientLocation: j['clientLocation'] is Map
+            ? ClientLocationRules.fromJson(Map<String, dynamic>.from(j['clientLocation'] as Map))
+            : const ClientLocationRules(),
         // Absent means enabled: the server's own default is
         // `fieldDayTrackingEnabled !== false`.
         enabled: j['enabled'] != false,
@@ -643,6 +690,7 @@ final fieldDayConfigProvider = FutureProvider<FieldDayConfig>((ref) async {
       'managerPollSeconds': config.managerPollSeconds,
       'transportPolicy': config.transportPolicy,
       'policy': config.policy.toJson(),
+      'clientLocation': config.clientLocation.toJson(),
       }));
     }
     return config;

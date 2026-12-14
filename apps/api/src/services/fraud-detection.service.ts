@@ -1,6 +1,7 @@
 import { prisma } from "../db.js";
 import { createInboxNotification } from "./notification-inbox.service.js";
 import { resolveNotificationRecipients } from "./notification-recipients.service.js";
+import { distanceBeyondAccuracy, FALLBACK_CLIENT_RADIUS } from "./client-location-policy.js";
 
 /**
  * Phase 6 — Server-side location integrity scoring.
@@ -76,21 +77,6 @@ const MCC_TO_ISO: Record<string, string> = {
   "235": "gb",
 };
 
-function haversineMeters(
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number,
-): number {
-  const R = 6371000;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
 
 export class FraudDetectionService {
   /**
@@ -143,9 +129,8 @@ export class FraudDetectionService {
       Number.isFinite(opts.clinicLat) &&
       Number.isFinite(opts.clinicLng)
     ) {
-      const measured = haversineMeters(i.latitude, i.longitude, opts.clinicLat, opts.clinicLng);
-      const d = Math.max(0, measured - Math.max(0, Number.isFinite(i.accuracy) ? i.accuracy : 0));
-      const approvedRadius = opts.clinicRadiusMeters ?? 300;
+      const d = distanceBeyondAccuracy(i, { latitude: opts.clinicLat, longitude: opts.clinicLng });
+      const approvedRadius = opts.clinicRadiusMeters ?? FALLBACK_CLIENT_RADIUS;
       if (d > 5000) {
         score += 60;
         flags.push("geofence_extreme");

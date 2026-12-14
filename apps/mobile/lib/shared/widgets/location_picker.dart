@@ -66,16 +66,20 @@ class _Suggestion {
 /// and a map inside a sheet inside a scroll view fights the user for drag
 /// gestures.
 class LocationPickerScreen extends StatefulWidget {
-  const LocationPickerScreen({this.initial, this.minRadius = 50, this.maxRadius = 5000, this.defaultRadius = PickedLocation.defaultRadius, super.key});
+  const LocationPickerScreen({this.initial, this.minRadius = 50, this.maxRadius = 5000, this.defaultRadius = PickedLocation.defaultRadius, this.radiusEditable = true, super.key});
 
   final PickedLocation? initial;
   final int minRadius;
   final int maxRadius;
   final int defaultRadius;
 
-  static Future<PickedLocation?> show(BuildContext context, {PickedLocation? initial, int minRadius = 50, int maxRadius = 5000, int defaultRadius = PickedLocation.defaultRadius}) {
+  /// False where the company lets only managers and admins set a client's
+  /// radius: the slider is replaced by a fixed line and the radius is kept.
+  final bool radiusEditable;
+
+  static Future<PickedLocation?> show(BuildContext context, {PickedLocation? initial, int minRadius = 50, int maxRadius = 5000, int defaultRadius = PickedLocation.defaultRadius, bool radiusEditable = true}) {
     return Navigator.of(context).push<PickedLocation>(
-      MaterialPageRoute(builder: (_) => LocationPickerScreen(initial: initial, minRadius: minRadius, maxRadius: maxRadius, defaultRadius: defaultRadius)),
+      MaterialPageRoute(builder: (_) => LocationPickerScreen(initial: initial, minRadius: minRadius, maxRadius: maxRadius, defaultRadius: defaultRadius, radiusEditable: radiusEditable)),
     );
   }
 
@@ -477,14 +481,23 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                       Text('$_radius m', style: AppTextStyles.labelMd),
                     ],
                   ),
-                  Slider(
-                    value: _radius.toDouble().clamp(widget.minRadius, widget.maxRadius).toDouble(),
-                    min: widget.minRadius.toDouble(),
-                    max: widget.maxRadius.toDouble(),
-                    divisions: ((widget.maxRadius - widget.minRadius) / 10).round(),
-                    label: '$_radius m',
-                    onChanged: (value) => setState(() => _radius = value.round()),
-                  ),
+                  if (widget.radiusEditable)
+                    Slider(
+                      value: _radius.toDouble().clamp(widget.minRadius, widget.maxRadius).toDouble(),
+                      min: widget.minRadius.toDouble(),
+                      max: widget.maxRadius.toDouble(),
+                      divisions: ((widget.maxRadius - widget.minRadius) / 5).round(),
+                      label: '$_radius m',
+                      onChanged: (value) => setState(() => _radius = value.round()),
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.xs),
+                      child: Text(
+                        'Set by your company. A manager or admin can widen it.',
+                        style: AppTextStyles.bodySm.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      ),
+                    ),
                   const SizedBox(height: AppSpacing.sm),
                   Container(
                     width: double.infinity,

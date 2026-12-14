@@ -1,0 +1,18 @@
+-- Companies may now set client radiuses as small as 25 metres. Only the
+-- allowed range changes; no client row is rewritten.
+ALTER TABLE "Doctor" DROP CONSTRAINT IF EXISTS "Doctor_geofenceRadiusMeters_check";
+ALTER TABLE "Doctor" ADD CONSTRAINT "Doctor_geofenceRadiusMeters_check"
+  CHECK ("geofenceRadiusMeters" IS NULL OR "geofenceRadiusMeters" BETWEEN 25 AND 5000);
+
+ALTER TABLE "Chemist" DROP CONSTRAINT IF EXISTS "Chemist_geofenceRadiusMeters_check";
+ALTER TABLE "Chemist" ADD CONSTRAINT "Chemist_geofenceRadiusMeters_check"
+  CHECK ("geofenceRadiusMeters" IS NULL OR "geofenceRadiusMeters" BETWEEN 25 AND 5000);
+
+ALTER TABLE "Stockist" DROP CONSTRAINT IF EXISTS "Stockist_geofenceRadiusMeters_check";
+ALTER TABLE "Stockist" ADD CONSTRAINT "Stockist_geofenceRadiusMeters_check"
+  CHECK ("geofenceRadiusMeters" IS NULL OR "geofenceRadiusMeters" BETWEEN 25 AND 5000);
+
+ALTER TABLE "Farm" DROP CONSTRAINT IF EXISTS "Farm_geofenceRadiusMeters_check";
+ALTER TABLE "Farm" ADD CONSTRAINT "Farm_geofenceRadiusMeters_check"
+  CHECK ("geofenceRadiusMeters" IS NULL OR "geofenceRadiusMeters" BETWEEN 25 AND 5000);
+

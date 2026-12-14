@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/api/client_changes.dart';
+import '../../core/api/field_day_api.dart';
 import '../../core/rbac/permissions.dart';
 import '../../core/theme/tokens.dart';
 import '../../shared/format_validators.dart';
@@ -402,10 +403,13 @@ class _AddDoctorSheetState extends ConsumerState<AddDoctorSheet> {
   }
 
   Future<void> _openLocationPicker() async {
+    final rules = ref.read(fieldDayConfigProvider).valueOrNull?.clientLocation ?? const ClientLocationRules();
     final picked = await LocationPickerScreen.show(
       context,
+      minRadius: 25,
       maxRadius: 5000,
-      defaultRadius: 100,
+      defaultRadius: rules.defaultFor('doctor'),
+      radiusEditable: rules.radiusEditable,
       initial: _lat == null || _lng == null
           ? null
           : PickedLocation(

@@ -11,6 +11,7 @@ import {
 } from "react-leaflet";
 import L from "leaflet";
 import { mapColors } from "@/lib/tokens";
+import { useClientRadiusRule, type ClientKind } from "@/lib/clientLocation";
 import { Expand, Loader2, LocateFixed, Search, X } from "lucide-react";
 
 export interface GeofenceLocationValue {
@@ -38,6 +39,13 @@ interface GeofencePickerProps {
   minRadius?: number;
   maxRadius?: number;
   radiusStep?: number;
+  /**
+   * False where the company lets only managers and admins set a client's
+   * radius: the slider becomes a fixed line and the radius is left as given.
+   */
+  radiusEditable?: boolean;
+  /** For a client's pin: applies the company's rule on who may set the radius. */
+  clientKind?: ClientKind;
   onChange: (value: GeofenceLocationValue) => void;
   onResolvedMeta?: (meta: ResolvedLocationMeta) => void;
 }
@@ -149,10 +157,19 @@ export function LocationGeofencePicker({
   minRadius = 50,
   maxRadius = 5000,
   radiusStep = 10,
+  radiusEditable: radiusEditableProp = true,
+  clientKind,
 }: GeofencePickerProps) {
+  const rule = useClientRadiusRule(clientKind ?? null);
+  const radiusEditable = radiusEditableProp && rule.editable;
   const [lat, setLat] = useState<number | null>(initialLat ?? null);
   const [lng, setLng] = useState<number | null>(initialLng ?? null);
   const [radius, setRadius] = useState<number>(initialRadius ?? DEFAULT_RADIUS);
+  // A new pin placed by someone who cannot choose the radius gets the
+  // company default, which is also what the server saves.
+  useEffect(() => {
+    if (!radiusEditable && initialLat == null && rule.defaultRadius != null) setRadius(rule.defaultRadius);
+  }, [radiusEditable, initialLat, rule.defaultRadius]);
   const [address, setAddress] = useState<string>(initialAddress ?? "");
   const [isResolving, setIsResolving] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
@@ -388,21 +405,27 @@ export function LocationGeofencePicker({
         </MapContainer>
       </div>
 
-      <div className="space-y-1">
-        <div className="flex items-center justify-between text-xs" style={{ color: "var(--pr-text-secondary)" }}>
-          <span>Geofence radius</span>
-          <span>{radius} m</span>
+      {radiusEditable ? (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-xs" style={{ color: "var(--pr-text-secondary)" }}>
+            <span>Geofence radius</span>
+            <span>{radius} m</span>
+          </div>
+          <input
+            type="range"
+            min={minRadius}
+            max={maxRadius}
+            step={radiusStep}
+            value={radius}
+            onChange={(e) => emitWithRadius(Number(e.target.value))}
+            className="w-full"
+          />
         </div>
-        <input
-          type="range"
-          min={minRadius}
-          max={maxRadius}
-          step={radiusStep}
-          value={radius}
-          onChange={(e) => emitWithRadius(Number(e.target.value))}
-          className="w-full"
-        />
-      </div>
+      ) : (
+        <p className="text-xs" style={{ color: "var(--pr-text-secondary)" }}>
+          Radius: {radius} m, set by your company. A manager or admin can widen it.
+        </p>
+      )}
 
       <div className="rounded-(--pr-radius-md) border px-3 py-2 text-xs" style={{ borderColor: "var(--pr-border)", background: "var(--pr-surface-raised)", color: "var(--pr-text-secondary)" }}>
         {lat == null || lng == null

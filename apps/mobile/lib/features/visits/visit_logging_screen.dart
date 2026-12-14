@@ -578,7 +578,29 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
       }
       return;
     }
-    if (integrity != null && mounted) {
+    final rules = ref.read(fieldDayConfigProvider).valueOrNull?.clientLocation ?? const ClientLocationRules();
+    if (integrity != null && mounted && rules.blockOutside) {
+      // The company refuses check-ins outside the client's radius. The server
+      // applies the same rule, so this only saves a round trip and explains it.
+      final choice = await GeofenceValidator.checkBlocking(
+        context,
+        repLat: integrity.latitude,
+        repLng: integrity.longitude,
+        clinicLat: target.latitude,
+        clinicLng: target.longitude,
+        clinicName: target.name,
+        radiusMeters: (target.geofenceRadiusMeters ?? 300).toDouble(),
+        accuracyMeters: integrity.accuracy,
+        maxAccuracyMeters: rules.blockMaxAccuracy,
+      );
+      if (choice != GeofenceBlockChoice.allowed) {
+        if (mounted) setState(() => _submitting = false);
+        if (!mounted) return;
+        if (choice == GeofenceBlockChoice.refresh) await _captureLocation();
+        if (choice == GeofenceBlockChoice.correctPin) _openClientForPinCorrection(target);
+        return;
+      }
+    } else if (integrity != null && mounted) {
       // A `false` result means the rep chose "Update location" rather than
       // "Continue anyway", so stop and let them re-capture. Discarding it made
       // that button do nothing.
@@ -753,7 +775,19 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
         }
         throw DioException(requestOptions: r.requestOptions, response: r);
       }
-    } catch (_) {
+    } catch (e) {
+      // A check-in the company does not allow is final: queueing it offline
+      // would only replay the same refusal later.
+      final body = e is DioException ? e.response?.data : null;
+      final code = body is Map ? body['error'] : null;
+      if (code == 'outside_client_radius' || code == 'location_not_accurate') {
+        await durableQueue.discard(durableId);
+        if (mounted) {
+          setState(() => _submitting = false);
+          showAppSnack(context, (body as Map)['message'] as String? ?? 'Check-in not allowed here.', error: true);
+        }
+        return;
+      }
       // fallthrough → enqueue offline
     }
 
@@ -796,6 +830,19 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
+  }
+
+  /// Opens the client so the rep can move its pin; the edit goes to their
+  /// manager for approval. Doctors and chemists have their own page; stockists
+  /// and farms are edited from their list.
+  void _openClientForPinCorrection(VisitTarget target) {
+    final path = switch (target.type) {
+      VisitTargetType.doctor => '/doctors/${target.id}',
+      VisitTargetType.chemist => '/chemists/${target.id}',
+      VisitTargetType.stockist => '/stockists',
+      VisitTargetType.farm => '/farms',
+    };
+    unawaited(context.push(path));
   }
 
   Future<void> _submitSecondary(String? visitId) async {
@@ -983,6 +1030,7 @@ class _VisitLoggingScreenState extends ConsumerState<VisitLoggingScreen> {
                   ),
                 ],
                 _StepConfirm(
+                  blockOutside: ref.watch(fieldDayConfigProvider).valueOrNull?.clientLocation.blockOutside ?? false,
                   target: _target,
                   date: _date,
                   time: _time,
@@ -2140,9 +2188,11 @@ class _StepConfirm extends StatelessWidget {
     required this.rcpaCount,
     required this.hasPrescription,
     required this.onRefreshGps,
+    this.blockOutside = false,
   });
 
   final VisitTarget? target;
+  final bool blockOutside;
   final DateTime date;
   final TimeOfDay time;
   final String outcome;
@@ -2210,7 +2260,8 @@ class _StepConfirm extends StatelessWidget {
                     repLng: lng!,
                     clinicLat: target?.latitude,
                     clinicLng: target?.longitude,
-                    radiusMeters: (target?.geofenceRadiusMeters ?? 300).toDouble())
+                    radiusMeters: (target?.geofenceRadiusMeters ?? 300).toDouble(),
+                    blocking: blockOutside)
                 : 'Tap to capture',
                 style: TextStyle(
                     fontSize: 12,

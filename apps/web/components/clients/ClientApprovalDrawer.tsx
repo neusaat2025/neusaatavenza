@@ -93,7 +93,7 @@ interface Props {
   error?: string | null;
   message?: string | null;
   onClose: () => void;
-  onAct: (action: string, proposed: Record<string, unknown>, comment: string, approverId?: string) => void;
+  onAct: (action: string, proposed: Record<string, unknown>, comment: string, approverId?: string, geofenceRadiusMeters?: number) => void;
 }
 
 /**
@@ -118,6 +118,7 @@ export function ClientApprovalDrawer({ request, busy, error, message, onClose, o
   const commentRef = useRef<HTMLTextAreaElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const [approverId, setApproverId] = useState("");
+  const [radius, setRadius] = useState("");
   const [draft, setDraft] = useState<Record<string, unknown>>({});
 
   const open = request !== null;
@@ -128,6 +129,7 @@ export function ClientApprovalDrawer({ request, busy, error, message, onClose, o
     setComment("");
     setCommentAttempted(false);
     setApproverId("");
+    setRadius("");
   }, [request]);
 
   useEffect(() => {
@@ -503,6 +505,19 @@ export function ClientApprovalDrawer({ request, busy, error, message, onClose, o
                     </select>
                   </label>
                 )}
+                {request.permittedActions.includes("approve") && (isNew || request.proposed.latitude != null) && (
+                  <label className="block text-xs font-semibold">
+                    Radius on approval (optional)
+                    <input
+                      type="number" min={25} max={5000} step={5} className="pr-input mt-1"
+                      value={radius} onChange={(e) => setRadius(e.target.value)}
+                      placeholder={`Leave blank to keep ${String(request.proposed.geofenceRadiusMeters ?? published.geofenceRadiusMeters ?? "the current radius")} m`}
+                    />
+                    <span className="mt-1 block font-normal" style={{ color: "var(--pr-text-secondary)" }}>
+                      Managers and admins can widen or tighten the check-in radius (25–5,000 m) while approving.
+                    </span>
+                  </label>
+                )}
                 <label className="block text-xs font-semibold">
                   Comment (optional for approval; required for other decisions)
                   <textarea
@@ -540,7 +555,8 @@ export function ClientApprovalDrawer({ request, busy, error, message, onClose, o
                           commentRef.current?.focus();
                           return;
                         }
-                        onAct(a, draft, comment.trim(), approverId || undefined);
+                        onAct(a, draft, comment.trim(), approverId || undefined,
+                          a === "approve" && radius.trim() ? Number(radius) : undefined);
                       }}
                     >
                       {label(a)}

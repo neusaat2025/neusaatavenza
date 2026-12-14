@@ -9,7 +9,7 @@ import 'package:pharmarep_mobile/core/theme/app_theme.dart';
 import 'package:pharmarep_mobile/shared/widgets/location_picker.dart';
 
 void main() {
-  Future<void> pumpPicker(WidgetTester tester, {PickedLocation? initial}) async {
+  Future<void> pumpPicker(WidgetTester tester, {PickedLocation? initial, bool radiusEditable = true}) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -18,7 +18,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light(),
-        home: LocationPickerScreen(initial: initial),
+        home: LocationPickerScreen(initial: initial, radiusEditable: radiusEditable),
       ),
     );
     await tester.pump();
@@ -108,5 +108,12 @@ void main() {
     final slider = tester.widget<Slider>(find.byType(Slider));
     expect(slider.min, 50);
     expect(slider.max, 5000);
+  });
+
+  testWidgets('shows a fixed radius where only managers may set it', (tester) async {
+    await pumpPicker(tester, radiusEditable: false, initial: const PickedLocation(latitude: 18.52, longitude: 73.85, radiusMeters: 100));
+    expect(find.byType(Slider), findsNothing);
+    expect(find.text('100 m'), findsOneWidget);
+    expect(find.text('Set by your company. A manager or admin can widen it.'), findsOneWidget);
   });
 }

@@ -8,6 +8,8 @@ import { permissionFor, accessAtLeast } from "../routes/rbac.js";
 import { writableTerritoryIds, type AuthContext } from "../lib/access-control.js";
 import { registerClientImport } from "./client-import.routes.js";
 import { materializePlacementDetailed, preparePlacement } from "./client-org-placement.service.js";
+import { canEditRadius, readClientLocationPolicy } from "./client-location-policy.js";
+import { CLIENT_GEOFENCE_MAX_METERS, CLIENT_GEOFENCE_MIN_METERS, clientGeofenceRadius } from "./client-geofence.js";
 
 export const CLIENT_MODULES = { doctor: "doctors", chemist: "chemists", stockist: "stockists", farm: "farms" } as const;
 export type ClientType = keyof typeof CLIENT_MODULES;
@@ -191,13 +193,43 @@ async function territory(tx: Tx, actor: AuthContext, input: RecordData, existing
   if (allowed !== null && (!allowed.includes(t.id) || (existing && !allowed.includes(existing.territoryId)))) fail(403, "This client is outside your mapped Headquarters.");
   return t;
 }
-export async function prepare(tx: Tx, actor: AuthContext, a: ClientAdapter, input: unknown, entityId?: string | null, bulk = false) {
+/**
+ * Where the company lets only managers and admins choose a client's radius, a
+ * rep's new client gets the company default for its type and a rep's edit
+ * keeps the radius already saved. The pin itself stays theirs to place.
+ *
+ * Runs inside `prepare`, which approval runs again as the submitter, so a
+ * rep's request cannot carry a radius through approval either.
+ */
+async function applyRadiusPolicy(tx: Tx, actor: AuthContext, type: ClientType, data: RecordData, existing: RecordData | null, input: unknown, reviewing: boolean) {
+  const tenant = await tx.tenant.findUnique({ where: { id: actor.tenantId }, select: { settings: true } });
+  const policy = readClientLocationPolicy(tenant?.settings);
+  if (canEditRadius(actor.role, policy)) return;
+  if (!existing) {
+    data.geofenceRadiusMeters = policy.defaultRadius[type];
+    return;
+  }
+  const sent = (input && typeof input === "object" ? (input as RecordData).geofenceRadiusMeters : undefined);
+  // Refused on the rep's own submission, so they know why. When an approver
+  // publishes a request sent before the rule was switched on, the radius in it
+  // is simply not applied.
+  if (!reviewing && existing.geofenceRadiusMeters != null && sent !== undefined && sent !== null
+    && Number(sent) !== Number(existing.geofenceRadiusMeters)) {
+    fail(403, "Only a manager or admin can change the radius. You can still move the pin.");
+  }
+  delete data.geofenceRadiusMeters;
+  // A pin added to a client that had none still needs a radius to check in against.
+  if (existing.geofenceRadiusMeters == null && data.latitude != null) data.geofenceRadiusMeters = policy.defaultRadius[type];
+}
+
+export async function prepare(tx: Tx, actor: AuthContext, a: ClientAdapter, input: unknown, entityId?: string | null, bulk = false, reviewing = false) {
   const existing = entityId ? await clientTable(tx, a.type).findFirst({ where: { tenantId: actor.tenantId, id: entityId } }) : null;
   if (entityId && !existing) fail(404, "Client no longer exists.");
   const parsed = (entityId ? a.update : bulk ? a.bulkCreate ?? a.create : a.create).safeParse(input);
   if (!parsed.success) fail(400, parsed.error.issues.map((i: any) => `${i.path.join(".")}: ${i.message}`).join("; "));
   const t = await territory(tx, actor, parsed.data, existing);
   const parsedData = { ...parsed.data } as RecordData;
+  await applyRadiusPolicy(tx, actor, a.type, parsedData, existing, input, reviewing);
   const placement = await preparePlacement(tx, actor.tenantId, t.id, parsedData.orgPlacement);
   delete parsedData.orgPlacement;
   const proposed = a.clean({ ...parsedData, territoryId: t.id, territory: t.name });
@@ -465,7 +497,7 @@ export async function allowedActions(tx: Tx, actor: AuthContext, r: ClientChange
   return [];
 }
 
-export async function decide(actorInput: AuthContext, id: string, action: string, input: { comment?: string; revision: number; approverId?: string; proposed?: unknown }) {
+export async function decide(actorInput: AuthContext, id: string, action: string, input: { comment?: string; revision: number; approverId?: string; proposed?: unknown; geofenceRadiusMeters?: number }) {
   const result = await atomic(async tx => {
     const actor = await activeActor(tx, actorInput.tenantId, actorInput.sub);
     const r = await tx.clientChangeRequest.findFirst({ where: { id, tenantId: actor.tenantId } });
@@ -483,7 +515,7 @@ export async function decide(actorInput: AuthContext, id: string, action: string
     if (action === "approve" || action === "resubmit") {
       const submitter = await activeActor(tx, r.tenantId, r.submitterId);
       if (!accessAtLeast(await permissionFor(r.tenantId, submitter.role, CLIENT_MODULES[a.type]), "write")) fail(409, "Submitter no longer has write access.");
-      const p = await prepare(tx, submitter, a, action === "resubmit" ? input.proposed : r.proposed, r.operation === "update" ? r.entityId : null);
+      const p = await prepare(tx, submitter, a, action === "resubmit" ? input.proposed : r.proposed, r.operation === "update" ? r.entityId : null, false, action === "approve");
       if (action === "approve" && p.existing && p.existing.masterVersion !== r.baseVersion) {
         const returned = await tx.clientChangeRequest.update({ where: { id }, data: { status: "returned", resolutionReason: "The published record changed. Review and resubmit." } });
         await historyStep(tx, returned, "conflict", actor.sub);
@@ -491,6 +523,13 @@ export async function decide(actorInput: AuthContext, id: string, action: string
         return returned;
       }
       if (action === "approve") {
+        if (input.geofenceRadiusMeters !== undefined) {
+          // The approver widening (or tightening) the radius while approving.
+          if (!["manager", "admin", "super_admin"].includes(actor.role)) fail(403, "Only a manager or admin can set the radius.");
+          if (!clientGeofenceRadius.safeParse(input.geofenceRadiusMeters).success) fail(400, `Radius must be between ${CLIENT_GEOFENCE_MIN_METERS} and ${CLIENT_GEOFENCE_MAX_METERS} m.`);
+          if (p.proposed.latitude == null && p.existing?.latitude == null) fail(400, "This client has no map pin to set a radius for.");
+          p.proposed.geofenceRadiusMeters = input.geofenceRadiusMeters;
+        }
         const row = await publish(tx, actor, a, p.proposed, p.existing);
         Object.assign(data, { status: "approved", entityId: row.id, openKey: null, decidedAt: new Date(), resolutionReason: null });
       } else {
@@ -511,7 +550,10 @@ export async function decide(actorInput: AuthContext, id: string, action: string
     }
     const updated = await tx.clientChangeRequest.update({ where: { id }, data });
     await closeApprovalNotifications(tx, actor.tenantId, "client_change", r.id, r.currentApproverId);
-    await historyStep(tx, updated, event, actor.sub, input.comment, r.currentApproverId);
+    await historyStep(tx, updated, event, actor.sub,
+      action === "approve" && input.geofenceRadiusMeters !== undefined
+        ? [input.comment?.trim(), `Radius set to ${input.geofenceRadiusMeters} m.`].filter(Boolean).join(" ")
+        : input.comment, r.currentApproverId);
     if (["resubmit", "escalate", "assign"].includes(action)) {
       await routingNotice(tx, updated, event, { notifySubmitter: action === "escalate" || action === "assign" });
     }

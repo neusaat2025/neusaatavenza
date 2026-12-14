@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/dio_client.dart';
+import '../../core/api/field_day_api.dart';
 import '../../core/api/client_changes.dart';
 import '../../core/navigation/module_form_spec.dart';
 import '../../core/rbac/permissions.dart';
@@ -183,11 +184,20 @@ class _ModuleFormSheetState extends ConsumerState<ModuleFormSheet> {
     super.dispose();
   }
 
+  /// Client type for the company's default radius: `/stockists` → `stockist`.
+  String get _clientKind {
+    final name = widget.spec.endpoint.replaceAll('/', '');
+    return name.endsWith('s') ? name.substring(0, name.length - 1) : name;
+  }
+
   Future<void> _openLocationPicker() async {
+    final rules = ref.read(fieldDayConfigProvider).valueOrNull?.clientLocation ?? const ClientLocationRules();
     final picked = await LocationPickerScreen.show(
       context,
+      minRadius: 25,
       maxRadius: 5000,
-      defaultRadius: widget.spec.endpoint == '/stockists' ? 200 : 100,
+      defaultRadius: rules.defaultFor(_clientKind),
+      radiusEditable: rules.radiusEditable,
       initial: _lat == null || _lng == null
           ? null
           : PickedLocation(latitude: _lat!, longitude: _lng!, address: _locationAddress, radiusMeters: _locationRadius),

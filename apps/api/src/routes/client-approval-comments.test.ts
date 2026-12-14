@@ -8,7 +8,7 @@ const {db,permission,descendant}=vi.hoisted(()=>{
     clientChangeRequest:{findFirst:vi.fn(),update:vi.fn()},territory:{findFirst:vi.fn()},
     doctor:table(),chemist:table(),stockist:table(),farm:table(),
     approvalStep:{create:vi.fn()},mobileSyncChange:{create:vi.fn()},
-    clientChangeEvent:{create:vi.fn()},alert:{create:vi.fn()}},permission:vi.fn(),descendant:vi.fn()};
+    clientChangeEvent:{create:vi.fn()},alert:{create:vi.fn()},tenant:{findUnique:vi.fn()}},permission:vi.fn(),descendant:vi.fn()};
 });
 vi.mock('../db.js',()=>({prisma:db}));
 vi.mock('./rbac.js',()=>({permissionFor:permission,accessAtLeast:(actual:string,required:string)=>['none','read','write','full'].indexOf(actual)>=['none','read','write','full'].indexOf(required)}));
@@ -32,6 +32,7 @@ beforeEach(()=>{
   db.user.findFirst.mockImplementation(async args=>({id:args.where.id,role:args.where.id==='rep'?'mr':actor.role}));
   db.user.findMany.mockResolvedValue([]);
   db.territory.findFirst.mockResolvedValue({id:'hq',name:'Headquarter'});
+  db.tenant.findUnique.mockResolvedValue({settings:{}});
   db.clientChangeRequest.findFirst.mockResolvedValue({...request});
   db.clientChangeRequest.update.mockImplementation(async args=>({...request,...args.data}));
   for(const type of ['doctor','chemist','stockist','farm'] as const) {

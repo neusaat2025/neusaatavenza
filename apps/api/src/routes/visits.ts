@@ -25,6 +25,7 @@ import { canJointWork } from "../lib/hierarchy.js";
 import { approvedWorkdayPlan } from "../services/payroll/approved-workday-plan.js";
 import { accessAtLeast, permissionForUser } from "./rbac.js";
 import { workDateFor } from '../services/field-day.service.js';
+import { checkInRefusal, readClientLocationPolicy } from "../services/client-location-policy.js";
 
 /**
  * Everything the Visits screen can filter on, applied in SQL.
@@ -584,11 +585,22 @@ export const visitRoutes: FastifyPluginAsync = async (app) => {
       throw caught;
     }
 
-    // Selfie gate: if tenant requires selfie, a recent verified selfie must exist.
+    // A company may refuse a check-in outside the client's radius instead of
+    // accepting it for review. Decided after the device check, so a faked
+    // location gets that refusal, and before anything is written, so a refused
+    // check-in leaves no visit, report or strike behind.
     const tenantSettings = await prisma.tenant.findUnique({
       where: { id: tenantId },
       select: { settings: true },
     });
+    const refusal = checkInRefusal(
+      readClientLocationPolicy(tenantSettings?.settings),
+      locationIntegrity,
+      { latitude: clinicLat, longitude: clinicLng, radiusMeters: clinicRadiusMeters },
+    );
+    if (refusal) return reply.code(422).send(refusal);
+
+    // Selfie gate: if tenant requires selfie, a recent verified selfie must exist.
     const settings = (tenantSettings?.settings ?? {}) as Record<string, unknown>;
     if (settings.requireSelfie === true && settings.simplifiedFieldWorkflow !== true) {
       const cutoff = new Date(Date.now() - 30 * 60_000);

@@ -6,9 +6,10 @@ import '../theme/tokens.dart';
 
 /// Phase 6 — Soft geofence validator.
 ///
-/// **Non-blocking by design.** This file MUST NOT prevent a visit from
-/// being submitted. The spec mandates that only mock-location detection
-/// blocks; the geofence is purely an awareness nudge.
+/// **Non-blocking by default.** A company may choose to refuse check-ins
+/// outside a client's radius (Settings › Security › Client location rules);
+/// only then does [checkBlocking] stop a visit, and the server applies the
+/// same rule. Otherwise the geofence is purely an awareness nudge.
 ///
 /// Thresholds (metres from the doctor's clinic):
 ///   * <= 300m  → silent OK
@@ -51,12 +52,71 @@ class GeofenceValidator {
     required double? clinicLat,
     required double? clinicLng,
     required double radiusMeters,
+    bool blocking = false,
   }) {
     if (clinicLat == null || clinicLng == null) return 'Location captured · the clinic has no map location';
     final meters = haversineMeters(repLat, repLng, clinicLat, clinicLng);
     if (meters <= radiusMeters) return 'Within ${radiusMeters.round()} m of the clinic';
-    final distance = meters >= 1000 ? '${(meters / 1000).toStringAsFixed(1)} km' : '${meters.round()} m';
-    return '$distance from the clinic · will be marked for review';
+    final distance = _format(meters);
+    return blocking
+        ? '$distance from the clinic · outside the ${radiusMeters.round()} m radius, check-in not allowed'
+        : '$distance from the clinic · will be marked for review';
+  }
+
+  static String _format(double meters) =>
+      meters >= 1000 ? '${(meters / 1000).toStringAsFixed(1)} km' : '${meters.round()} m';
+
+  /// Why a check-in would be refused where the company blocks check-ins
+  /// outside the radius, or null when it may go ahead. Mirrors the server's
+  /// `checkInRefusal`: the reading gets the benefit of its accuracy, and a
+  /// reading less precise than [maxAccuracyMeters] is refused outright.
+  static String? blockReason({
+    required double repLat,
+    required double repLng,
+    required double? clinicLat,
+    required double? clinicLng,
+    required String clinicName,
+    required double radiusMeters,
+    required double accuracyMeters,
+    required int maxAccuracyMeters,
+  }) {
+    if (clinicLat == null || clinicLng == null) return null;
+    if (accuracyMeters > maxAccuracyMeters) {
+      return 'GPS is accurate to ±${accuracyMeters.round()} m. Move outdoors and try again (±$maxAccuracyMeters m needed to check in).';
+    }
+    final measured = haversineMeters(repLat, repLng, clinicLat, clinicLng);
+    final dist = math.max(0, measured - math.max(0, accuracyMeters)).toDouble();
+    if (dist <= radiusMeters) return null;
+    return 'You are ${_format(dist)} from $clinicName. Check-in is allowed within ${radiusMeters.round()} m.';
+  }
+
+  /// Where the company blocks check-ins outside the radius: shows why and
+  /// what to do. Returns [GeofenceBlockChoice.allowed] when inside.
+  static Future<GeofenceBlockChoice> checkBlocking(
+    BuildContext context, {
+    required double repLat,
+    required double repLng,
+    required double? clinicLat,
+    required double? clinicLng,
+    required String clinicName,
+    required double radiusMeters,
+    required double accuracyMeters,
+    required int maxAccuracyMeters,
+  }) async {
+    final reason = blockReason(repLat: repLat, repLng: repLng, clinicLat: clinicLat, clinicLng: clinicLng,
+        clinicName: clinicName, radiusMeters: radiusMeters, accuracyMeters: accuracyMeters, maxAccuracyMeters: maxAccuracyMeters);
+    if (reason == null) return GeofenceBlockChoice.allowed;
+    final poorReading = accuracyMeters > maxAccuracyMeters;
+    final choice = await showModalBottomSheet<GeofenceBlockChoice>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+      ),
+      builder: (sheetCtx) => _BlockSheet(reason: reason, offerPinCorrection: !poorReading),
+    );
+    return choice ?? GeofenceBlockChoice.dismissed;
   }
 
   /// Returns the validation level for the given distance.
@@ -107,6 +167,73 @@ class GeofenceValidator {
 }
 
 enum GeofenceLevel { ok, soft, hard }
+
+enum GeofenceBlockChoice { allowed, refresh, correctPin, dismissed }
+
+class _BlockSheet extends StatelessWidget {
+  const _BlockSheet({required this.reason, required this.offerPinCorrection});
+
+  final String reason;
+  final bool offerPinCorrection;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                ),
+                child: const Icon(Icons.location_off_outlined, color: AppColors.warning),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text('Check-in not allowed here',
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+              ),
+            ]),
+            const SizedBox(height: AppSpacing.md),
+            Text(reason, style: theme.textTheme.bodyLarge),
+            if (offerPinCorrection) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'If you are at the client and the map pin is in the wrong place, ask to correct it. Your manager approves the change.',
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.lg),
+            Row(children: [
+              if (offerPinCorrection) ...[
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(GeofenceBlockChoice.correctPin),
+                    child: const Text('Correct the pin'),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+              ],
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(GeofenceBlockChoice.refresh),
+                  child: const Text('Refresh location'),
+                ),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _GeofenceSheet extends StatelessWidget {
   const _GeofenceSheet({

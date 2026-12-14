@@ -385,6 +385,8 @@ export default function NewDoctorPage() {
                 icon={<MapPin size={15} style={{ color: "var(--pr-brand-600)" }} />}
               >
                 <LocationGeofencePicker
+                  clientKind="doctor"
+                  minRadius={25}
                   onChange={(value: { latitude: number; longitude: number; geofenceRadiusMeters: number; address: string }) => {
                     setLocation(value);
                   }}

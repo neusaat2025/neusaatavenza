@@ -522,6 +522,8 @@ export default function FarmsPage() {
             <div className="rounded-(--pr-radius-md)"
               style={locationErr ? { boxShadow: "0 0 0 1px var(--pr-danger-500)" } : undefined}>
               <LocationGeofencePicker
+                clientKind="farm"
+                minRadius={25}
                 initialLat={form.latitude ? parseFloat(form.latitude) : null}
                 initialLng={form.longitude ? parseFloat(form.longitude) : null}
                 initialAddress={form.address || undefined}

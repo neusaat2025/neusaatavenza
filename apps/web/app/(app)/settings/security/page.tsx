@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/apiClient";
 import { fetchOrderOtpSetting, updateOrderOtpSetting } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
+import { ClientLocationPanel } from "@/components/settings/ClientLocationPanel";
 
 interface Security {
   sessionTimeoutMinutes: number;
@@ -247,6 +248,8 @@ export default function SecuritySettingsPage() {
         </div>
 
         <TeamScopePanel />
+
+        <ClientLocationPanel />
 
         <aside className="pr-card-glass space-y-3 p-5">
           <h3 className="text-sm font-semibold">Current policy</h3>

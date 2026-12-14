@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/api/api_failure.dart';
+import '../../core/api/field_day_api.dart';
 import '../../core/api/chemists_api.dart';
 import '../../core/api/client_changes.dart';
 import '../../core/api/dio_client.dart';
@@ -946,10 +947,13 @@ class _AddChemistSheetState extends ConsumerState<AddChemistSheet> {
   }
 
   Future<void> _openLocationPicker() async {
+    final rules = ref.read(fieldDayConfigProvider).valueOrNull?.clientLocation ?? const ClientLocationRules();
     final picked = await LocationPickerScreen.show(
       context,
+      minRadius: 25,
       maxRadius: 5000,
-      defaultRadius: 100,
+      defaultRadius: rules.defaultFor('chemist'),
+      radiusEditable: rules.radiusEditable,
       initial: _lat == null || _lng == null
           ? null
           : PickedLocation(

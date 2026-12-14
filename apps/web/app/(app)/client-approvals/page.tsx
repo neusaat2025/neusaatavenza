@@ -57,8 +57,8 @@ function Approvals() {
     // Reading it at call time only worked while this component owned the
     // inputs; React batches updates, so setting them and calling `mutate` in
     // the same handler would send the values from before the click.
-    mutationFn: (input: { name: string; proposed: Record<string, unknown>; comment: string; approverId?: string }) =>
-      api<{ id?: string; requestId?: string; status?: string }>(`/client-change-requests/${encodeURIComponent(selected)}/${input.name}`, { method: "POST", body: { revision: detail.data!.revision, comment: input.comment, approverId: input.approverId, proposed: input.proposed } }),
+    mutationFn: (input: { name: string; proposed: Record<string, unknown>; comment: string; approverId?: string; geofenceRadiusMeters?: number }) =>
+      api<{ id?: string; requestId?: string; status?: string }>(`/client-change-requests/${encodeURIComponent(selected)}/${input.name}`, { method: "POST", body: { revision: detail.data!.revision, comment: input.comment, approverId: input.approverId, proposed: input.proposed, geofenceRadiusMeters: input.geofenceRadiusMeters } }),
     onSuccess: (result) => {
       setMessage(result.status === "approved" ? "Client approved. The published details are now available."
         : result.status === "returned" ? "Returned for changes. Review the reason below." : "Request updated. The recorded history is shown below.");
@@ -170,7 +170,7 @@ function Approvals() {
       error={action.isError ? action.error.message : null}
       message={message || null}
       onClose={() => { setSelected(""); setMessage(""); action.reset(); window.history.replaceState(null, "", "/client-approvals"); }}
-      onAct={(name, proposed, comment, approverId) => action.mutate({ name, proposed, comment, approverId })}
+      onAct={(name, proposed, comment, approverId, geofenceRadiusMeters) => action.mutate({ name, proposed, comment, approverId, geofenceRadiusMeters })}
     />
   </main>;
 }

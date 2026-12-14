@@ -173,7 +173,7 @@ export const clientChangeRoutes: FastifyPluginAsync = async app => {
       const comment = ["reject", "return", "escalate", "assign"].includes(action)
         ? z.string().trim().min(1, "Reason or comment is required").max(2000)
         : z.string().trim().max(2000).optional();
-      const parsed = z.object({ revision: z.number().int().positive(), comment, approverId: z.string().optional(), proposed: z.record(z.unknown()).optional() }).safeParse(req.body);
+      const parsed = z.object({ revision: z.number().int().positive(), comment, approverId: z.string().optional(), proposed: z.record(z.unknown()).optional(), geofenceRadiusMeters: z.number().int().optional() }).safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
       const body = parsed.data;
       return decide({ tenantId: req.user.tenantId, sub: req.user.sub, role: req.user.role }, (req.params as { id: string }).id, action, body);

@@ -20,6 +20,7 @@ import { assertSeatAvailable, isModuleEnabled, SeatLimitError } from "../service
 import { ChangeStatus, CreateEmployee, changeEmployeeStatus, createEmployee, signInOf } from "../services/hr/employees.service.js";
 import { handleError } from "./hr.js";
 import { companyBranding, normalizeBrandIcon } from "../lib/company-branding.js";
+import { ClientLocationPolicyBody, readClientLocationPolicy } from "../services/client-location-policy.js";
 
 const InviteBody = z.object({
   email: newEmail,
@@ -305,6 +306,71 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     });
     await enqueueAudit({ tenantId: req.user.tenantId, userId: req.user.sub, action: "update", entityType: "TeamScope", entityId: req.user.tenantId, diff: { managersSeeTeamHeadquarters: value } });
     return { managersSeeTeamHeadquarters: value };
+  });
+
+  /**
+   * Client location rules for this company: who may set a client's radius, its
+   * default per client type, and whether a check-in outside it is refused.
+   * Read by `prepare` (client-changes.service.ts), the visit check-in and
+   * `GET /field-days/config`. Settings of one company never touch another.
+   */
+  const clientLocationView = async (tenantId: string, settings: unknown) => {
+    const policy = readClientLocationPolicy(settings);
+    const [doctor, chemist, stockist, farm] = await Promise.all([
+      prisma.doctor.count({ where: { tenantId, geofenceRadiusMeters: { gt: policy.defaultRadius.doctor } } }),
+      prisma.chemist.count({ where: { tenantId, geofenceRadiusMeters: { gt: policy.defaultRadius.chemist } } }),
+      prisma.stockist.count({ where: { tenantId, geofenceRadiusMeters: { gt: policy.defaultRadius.stockist } } }),
+      prisma.farm.count({ where: { tenantId, geofenceRadiusMeters: { gt: policy.defaultRadius.farm } } }),
+    ]);
+    return { clientLocation: policy, aboveDefault: { doctor, chemist, stockist, farm } };
+  };
+  app.get("/client-location", { preHandler: app.requireRole(["admin", "super_admin"]) }, async (req) => {
+    const tenant = await prisma.tenant.findUnique({ where: { id: req.user.tenantId }, select: { settings: true } });
+    return clientLocationView(req.user.tenantId, tenant?.settings);
+  });
+  app.put("/client-location", { preHandler: app.requireRole(["admin", "super_admin"]) }, async (req, reply) => {
+    const body = req.body as { reason?: unknown; policy?: unknown } | null;
+    const reason = z.string().trim().min(3, "Add a reason").max(500).safeParse(body?.reason);
+    if (!reason.success) return reply.code(400).send({ error: "REASON_REQUIRED", message: "Add a reason for this change." });
+    const parsed = ClientLocationPolicyBody.safeParse(body?.policy);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const tenantId = req.user.tenantId;
+    const before = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Tenant" WHERE "id" = ${tenantId} FOR UPDATE`;
+      const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { settings: true } });
+      const settings = asSettings(tenant.settings);
+      await tx.tenant.update({ where: { id: tenantId }, data: { settings: { ...settings, clientLocation: parsed.data } as object } });
+      return readClientLocationPolicy(settings);
+    });
+    await enqueueAudit({ tenantId, userId: req.user.sub, action: "update", entityType: "ClientLocationPolicy", entityId: tenantId, diff: { before, after: parsed.data, reason: reason.data } });
+    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } });
+    return clientLocationView(tenantId, tenant?.settings);
+  });
+  /** Brings every client wider than the company default back to it. Audited. */
+  app.post("/client-location/reset-radius", { preHandler: app.requireRole(["admin", "super_admin"]) }, async (req, reply) => {
+    const reason = z.string().trim().min(3).max(500).safeParse((req.body as { reason?: unknown } | null)?.reason);
+    if (!reason.success) return reply.code(400).send({ error: "REASON_REQUIRED", message: "Add a reason for this change." });
+    const tenantId = req.user.tenantId;
+    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } });
+    const policy = readClientLocationPolicy(tenant?.settings);
+    const reset = await prisma.$transaction(async (tx) => {
+      const out: Record<string, number> = {};
+      for (const kind of ["doctor", "chemist", "stockist", "farm"] as const) {
+        const where = { tenantId, geofenceRadiusMeters: { gt: policy.defaultRadius[kind] } };
+        const data = { geofenceRadiusMeters: policy.defaultRadius[kind] };
+        const result = kind === "doctor" ? await tx.doctor.updateMany({ where, data })
+          : kind === "chemist" ? await tx.chemist.updateMany({ where, data })
+            : kind === "stockist" ? await tx.stockist.updateMany({ where, data })
+              : await tx.farm.updateMany({ where, data });
+        out[kind] = result.count;
+        if (result.count) {
+          await tx.mobileSyncChange.create({ data: { tenantId, userId: req.user.sub, module: `${kind}s`, entityType: kind, entityId: null, operation: "PATCH", payload: { invalidate: true } } });
+        }
+      }
+      return out;
+    });
+    await enqueueAudit({ tenantId, userId: req.user.sub, action: "client_radius_reset", entityType: "ClientLocationPolicy", entityId: tenantId, diff: { reset, defaultRadius: policy.defaultRadius, reason: reason.data } });
+    return { reset, ...(await clientLocationView(tenantId, tenant?.settings)) };
   });
 
   // AI is a tenant policy, not a role permission. The role matrix is still a

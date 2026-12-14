@@ -5,6 +5,7 @@ import { acceptFieldEvidence } from "../services/payroll/field-evidence.js";
 import { prisma } from "../db.js";
 import { assertOperationalRepVisible, operationalVisibleRepScope } from "../lib/access-control.js";
 import { FieldDayActionError, FieldDayService, FIELD_DAY_POLICY, summariseSegments, workDateFor } from "../services/field-day.service.js";
+import { canEditRadius, readClientLocationPolicy } from "../services/client-location-policy.js";
 
 const MutationId = z.string().min(8).max(100);
 const Evidence = z.object({
@@ -98,6 +99,11 @@ export const fieldDayRoutes: FastifyPluginAsync = async (app) => {
       requireEndSelfie: settings.fieldDayRequireEndSelfie === true,
       simplifiedStops: settings.simplifiedFieldWorkflow === true,
       adaptiveCapture: settings.adaptiveFieldTracking === true,
+      clientLocation: (() => {
+        const policy = readClientLocationPolicy(settings);
+        return { radiusEditable: canEditRadius(req.user.role, policy), defaultRadius: policy.defaultRadius,
+          outsideRadius: policy.outsideRadius, blockMaxAccuracy: policy.blockMaxAccuracy };
+      })(),
       policy: FIELD_DAY_POLICY,
       ...((req.query as { transportCapability?: string }).transportCapability === TRANSPORT_CAPABILITY ? {transportPolicy: fieldTransportPolicy(settings, req.user.sub, TRANSPORT_CAPABILITY), managerPollSeconds: (settings.fieldTransport as {enabled?:boolean}|undefined)?.enabled === true ? 300 : 30} : {}),
       serverTime: new Date().toISOString(),

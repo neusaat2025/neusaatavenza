@@ -480,6 +480,8 @@ function EditDoctorModal({
 
         <Field label="Visit location and allowed radius" hint="The approved radius is used for visit proximity checks (50–5,000 metres).">
           <LocationGeofencePicker
+            clientKind="doctor"
+            minRadius={25}
             initialLat={location.latitude ?? undefined}
             initialLng={location.longitude ?? undefined}
             initialRadius={location.geofenceRadiusMeters}

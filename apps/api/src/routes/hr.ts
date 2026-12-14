@@ -22,8 +22,8 @@ import { actsForCompany, type GrantableModule, type Level } from "../services/hr
 import { PiiKeyMissingError } from "../lib/pii.js";
 import { SeatLimitError, isModuleEnabled } from "../services/entitlements/entitlements.service.js";
 import {
-  ChangeStatus, CreateEmployee, CreateWageWorker, HrError, ListQuery, RestoreSignIn, UpdateEmployee, UpdateOwnContact,
-  changeEmployeeStatus, createEmployee, createWageWorker, getEmployee, getOwnRecord, listCandidates, listEmployees,
+  ChangeEmail, ChangeStatus, CreateEmployee, CreateWageWorker, DeleteEmployee, HrError, ListQuery, RestoreSignIn, UpdateEmployee, UpdateOwnContact,
+  changeEmployeeEmail, changeEmployeeStatus, createEmployee, deleteEmployee, createWageWorker, getEmployee, getOwnRecord, listCandidates, listEmployees,
   listManagers, restoreSignIn, revealSecrets, updateEmployee, updateOwnContact,
 } from "../services/hr/employees.service.js";
 import { lookupIfsc } from "../services/hr/ifsc.js";
@@ -150,6 +150,26 @@ export const hrEmployeeRoutes: FastifyPluginAsync = async (app) => {
     }
     await audit(req, "employee_status_changed", idOf(req), { ...change, reason: body.reason });
     return { change, ...(await getEmployee(actorOf(req), idOf(req))) };
+  });
+
+  // Correcting a mistyped sign-in email. An invite goes to the new address.
+  app.post("/:id/email", full, async (req) => {
+    const actor = actorOf(req);
+    const body = parse(ChangeEmail, req.body);
+    const changed = await changeEmployeeEmail(actor, idOf(req), body);
+    void notificationsQueue
+      .add("invite_email", { kind: "invite_email", to: changed.email, name: changed.name, tenantId: actor.tenantId }, { removeOnComplete: true, removeOnFail: 100 })
+      .catch(() => {});
+    await audit(req, "employee_email_changed", idOf(req), { reason: body.reason });
+    return getEmployee(actor, idOf(req));
+  });
+
+  // A record added by mistake, while nothing is recorded for the person yet.
+  app.post("/:id/delete", full, async (req) => {
+    const body = parse(DeleteEmployee, req.body);
+    const removed = await deleteEmployee(actorOf(req), idOf(req), body);
+    await audit(req, "employee_deleted", idOf(req), { name: removed.name, reason: body.reason });
+    return { deleted: true };
   });
 
   // For a record that is active while its sign-in is off (see restoreSignIn).

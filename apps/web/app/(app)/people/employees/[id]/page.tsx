@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Eye } from "lucide-react";
@@ -72,6 +72,8 @@ function Employee() {
   const [editing, setEditing] = useState(false);
   const [changingStatus, setChangingStatus] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [changingEmail, setChangingEmail] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const companyHr = useCompanyHr("hr_employees");
   const companyPay = useCompanyHr("hr_compensation");
 
@@ -101,6 +103,8 @@ function Employee() {
         actions={
           <>
             <Badge tone={STATUS_TONE[e.status]} withIcon>{STATUS_LABEL[e.status]}</Badge>
+            {canChangeStatus && e.employmentType !== "wage" && <Button variant="secondary" onClick={() => setChangingEmail(true)}>Change email</Button>}
+            {canChangeStatus && e.role !== "super_admin" && <Button variant="secondary" onClick={() => setDeleting(true)}>Delete</Button>}
             {canChangeStatus && <Button variant="secondary" onClick={() => setChangingStatus(true)}>Change status</Button>}
             {canEdit && <Button onClick={() => setEditing(true)}>Edit</Button>}
           </>
@@ -163,6 +167,8 @@ function Employee() {
       {editing && full && <EditEmployee employee={full} onClose={() => setEditing(false)} />}
       {changingStatus && full && <StatusModal employee={full} onClose={() => setChangingStatus(false)} />}
       {restoring && full && <RestoreModal employee={full} onClose={() => setRestoring(false)} />}
+      {changingEmail && full && <EmailModal employee={full} onClose={() => setChangingEmail(false)} />}
+      {deleting && full && <DeleteModal employee={full} onClose={() => setDeleting(false)} />}
     </div>
   );
 }
@@ -343,6 +349,71 @@ function RestoreModal({ employee, onClose }: { employee: EmployeeRecord; onClose
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" data-modal-close>Cancel</Button>
           <Button type="submit" loading={save.isPending}>Restore sign-in</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function EmailModal({ employee, onClose }: { employee: EmployeeRecord; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [form, setForm] = useState<FormValues>({ email: employee.email ?? "", reason: "" });
+  const set = (key: string, value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const save = useMutation({
+    mutationFn: () => hr.changeEmail(employee.id, form.email ?? "", form.reason ?? ""),
+    onSuccess: (res) => {
+      qc.setQueryData(["hr", "employee", employee.id], res);
+      void qc.invalidateQueries({ queryKey: ["hr", "employees"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "users"] });
+      toast({ title: "Email changed", description: "An invitation has gone to the new address. They sign in with it from now on.", tone: "success" });
+      onClose();
+    },
+  });
+  return (
+    <Modal open onClose={onClose} title={`Change email of ${employee.name}`} protectUnsaved dirty={form.email !== employee.email || !!form.reason}>
+      <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }} className="space-y-4">
+        <FormError message={save.isError ? errorText(save.error) : null} />
+        <p className="text-sm">They sign in with the new email from now on. They are signed out everywhere, and an invitation goes to the new address.</p>
+        <TextInput form={form} set={set} name="email" label="New email" type="email" required />
+        <TextInput form={form} set={set} name="reason" label="Reason" required hint="Kept in the audit log." />
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" data-modal-close>Cancel</Button>
+          <Button type="submit" loading={save.isPending}>Change email</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function DeleteModal({ employee, onClose }: { employee: EmployeeRecord; onClose: () => void }) {
+  const qc = useQueryClient();
+  const router = useRouter();
+  const { toast } = useToast();
+  const [form, setForm] = useState<FormValues>({ reason: "" });
+  const set = (key: string, value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const save = useMutation({
+    mutationFn: () => hr.remove(employee.id, form.reason ?? ""),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: ["hr", "employee", employee.id] });
+      void qc.invalidateQueries({ queryKey: ["hr", "employees"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "users"] });
+      toast({ title: `${employee.name} deleted`, tone: "success" });
+      onClose();
+      router.push("/people/employees");
+    },
+  });
+  return (
+    <Modal open onClose={onClose} title={`Delete ${employee.name}`} protectUnsaved dirty={!!form.reason}>
+      <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }} className="space-y-4">
+        <FormError message={save.isError ? errorText(save.error) : null} />
+        <div className="pr-alert pr-alert-warning text-sm">
+          <div>For a record added by mistake. The person and their sign-in are removed for good. If any work is already recorded for them, such as attendance, leave, visits or payslips, the record is kept: change their status instead.</div>
+        </div>
+        <TextInput form={form} set={set} name="reason" label="Reason" required hint="Kept in the audit log." />
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" data-modal-close>Cancel</Button>
+          <Button type="submit" variant="destructive" loading={save.isPending}>Delete</Button>
         </div>
       </form>
     </Modal>

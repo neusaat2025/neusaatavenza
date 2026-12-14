@@ -130,6 +130,9 @@ export const ChangeStatus = z
   .object({ status: z.enum(["active", "on_leave", "inactive", "terminated"]), reason: z.string().trim().min(3, "Add a reason").max(500), exitDate: day.optional() })
   .strict();
 export const RestoreSignIn = z.object({ reason: z.string().trim().min(3, "Add a reason").max(500) }).strict();
+/** Correcting a sign-in email, for example one typed wrongly when the person was added. */
+export const ChangeEmail = z.object({ email: z.string().trim().toLowerCase().email().max(160), reason: z.string().trim().min(3, "Add a reason").max(500) }).strict();
+export const DeleteEmployee = z.object({ reason: z.string().trim().min(3, "Add a reason").max(500) }).strict();
 
 type UpdateInput = z.infer<typeof UpdateEmployee>;
 
@@ -173,7 +176,7 @@ async function assertManager(tx: Tx, tenantId: string, managerId: string, employ
   }
 }
 
-/** Next code in the category's series, or EMP-0001 without a category. Skips codes typed in by hand. */
+/** Next code in the category's series, or EMP-0001 without one (see createEmployeeTx). Skips codes typed in by hand. */
 async function allocateCode(tx: Tx, tenantId: string, categoryId?: string | null): Promise<string> {
   for (let attempt = 0; attempt < 1000; attempt++) {
     let code: string;
@@ -287,6 +290,11 @@ export async function createEmployeeTx(tx: Tx, actor: AuthContext, input: z.infe
     if (employeeCode && (await tx.employeeProfile.findFirst({ where: { tenantId, employeeCode }, select: { id: true } }))) {
       throw new HrError(409, "CODE_IN_USE", "That employee code is already used.");
     }
+    // No category chosen (the admin console, an import): a company with one ID series uses it.
+    if (!fields.categoryId && !employeeCode) {
+      const series = await tx.hrEmployeeCategory.findMany({ where: { tenantId, isActive: true }, select: { id: true }, take: 2 });
+      if (series.length === 1) fields.categoryId = series[0]!.id;
+    }
     const split = splitInput(tenantId, user.id, fields);
     await tx.user.update({ where: { id: user.id }, data: split.user });
     await tx.employeeProfile.create({
@@ -347,6 +355,66 @@ export async function updateEmployee(actor: AuthContext, userId: string, input: 
     await mirrorToUser(tx, userId);
   });
   return Object.keys(input);
+}
+
+/**
+ * Corrects the sign-in email. Their sessions end, so they sign in again with the
+ * new one. Not for wage workers (no sign-in) or people the connected HRMS manages.
+ */
+export async function changeEmployeeEmail(actor: AuthContext, userId: string, input: z.infer<typeof ChangeEmail>) {
+  assertNotSelf(actor, userId);
+  const { tenantId } = actor;
+  return prisma.$transaction(async (tx) => {
+    const { user, profile } = await loadForWrite(tx, tenantId, userId);
+    assertCanActOn(actor, user);
+    if (profile.employmentType === "wage") throw new HrError(409, "WAGE_NO_EMAIL", "Wage workers do not sign in, so they have no email.");
+    if (user.email === input.email) throw new HrError(409, "EMAIL_UNCHANGED", "That is already their email.", { field: "email" });
+    if (await tx.user.findUnique({ where: { email: input.email }, select: { id: true } })) {
+      throw new HrError(409, "EMAIL_IN_USE", "That email already has an account.", { field: "email" });
+    }
+    await tx.user.update({ where: { id: userId }, data: { email: input.email } });
+    await tx.refreshToken.deleteMany({ where: { userId } });
+    return { name: user.name, email: input.email };
+  });
+}
+
+/** Work recorded against a person. These would be deleted with them, so any of it blocks a delete. */
+const HISTORY: Array<[string, (tx: Tx, userId: string) => Promise<number>]> = [
+  ["attendance", (tx, userId) => tx.hrAttendance.count({ where: { userId } })],
+  ["field days", (tx, userId) => tx.fieldDaySession.count({ where: { mrId: userId } })],
+  ["field attendance", (tx, userId) => tx.hrFieldDay.count({ where: { userId } })],
+  ["leave", (tx, userId) => tx.hrLeaveRequest.count({ where: { userId } })],
+  ["comp-off", (tx, userId) => tx.hrCompOff.count({ where: { userId } })],
+  ["overtime", (tx, userId) => tx.hrOvertime.count({ where: { userId } })],
+  ["an exit", (tx, userId) => tx.hrOffboarding.count({ where: { userId } })],
+  ["strikes", (tx, userId) => tx.strike.count({ where: { userId } })],
+];
+
+/**
+ * Deletes a record added by mistake. Only while nothing has been recorded for the
+ * person and nobody reports to them; anyone else is made inactive or terminated.
+ */
+export async function deleteEmployee(actor: AuthContext, userId: string, _input: z.infer<typeof DeleteEmployee>) {
+  if (actor.sub === userId) throw new HrError(403, "CANNOT_DELETE_SELF", "You cannot delete your own record.");
+  const { tenantId } = actor;
+  const historyError = () => new HrError(409, "HAS_HISTORY", "Work is already recorded for this person, so the record is kept. Change their status to inactive or terminated instead.");
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await lockHierarchy(tx, tenantId);
+      const { user } = await loadForWrite(tx, tenantId, userId);
+      if (user.role === "super_admin") throw new HrError(403, "OWNER_PROTECTED", "A super admin's record cannot be deleted.");
+      if (await tx.user.count({ where: { managerId: userId } })) {
+        throw new HrError(409, "HAS_TEAM", "People report to this person. Move them to another manager first.");
+      }
+      for (const [, count] of HISTORY) if (await count(tx, userId)) throw historyError();
+      // Visits, DCRs, orders, expenses, payslips and the like refuse the delete in the database itself.
+      await tx.user.delete({ where: { id: userId } });
+      return { name: user.name, email: user.email };
+    });
+  } catch (err) {
+    if ((err as { code?: string }).code === "P2003") throw historyError();
+    throw err;
+  }
 }
 
 export async function updateOwnContact(actor: AuthContext, input: z.infer<typeof UpdateOwnContact>): Promise<string[]> {

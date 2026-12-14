@@ -130,7 +130,15 @@ describe.skipIf(!url)("HR employees (real database)", async () => {
 
     expect((await mustCreate("typed", { employeeCode: "off006" })).employeeCode).toBe("OFF006");
     expect((await mustCreate("skips", { categoryId: s.master.cat })).employeeCode).toBe("OFF007");
-    expect((await mustCreate("plain")).employeeCode).toBe("EMP-0001");
+    // No category chosen, as from the admin console: the company's only series is used.
+    const plain = await mustCreate("plain");
+    expect(plain.employeeCode).toBe("OFF008");
+    expect((await prisma.employeeProfile.findUniqueOrThrow({ where: { userId: plain.id } })).categoryId).toBe(s.master.cat);
+    // With two series nobody can guess which one: the plain company series.
+    const second = await call(s.admin, "POST", "/hr-setup/categories", { name: "Field", prefix: "fld" });
+    expect(second.statusCode, second.body).toBe(201);
+    expect((await mustCreate("unsure")).employeeCode).toBe("EMP-0001");
+    expect((await call(s.admin, "PATCH", `/hr-setup/categories/${second.json().item.id}`, { isActive: false })).statusCode).toBe(200);
     expect((await create({ name: "Dup Code", email: mail("dupcode"), employeeCode: "OFF001" })).json().code).toBe("CODE_IN_USE");
     // The failed attempt left no half-made login behind.
     expect(await prisma.user.count({ where: { email: mail("dupcode") } })).toBe(0);
@@ -309,6 +317,45 @@ describe.skipIf(!url)("HR employees (real database)", async () => {
     expect((await call(s.admin, "PATCH", `/hr-employees/${s.ids.emp}`, { departmentId: s.master.dept })).statusCode).toBe(200);
     expect((await call(s.admin, "PATCH", `/hr-employees/${s.ids.plain}`, { departmentId: s.master.dept })).json().code).toBe("INVALID_REFERENCE");
     expect((await call(s.admin, "DELETE", `/hr-setup/divisions/${s.master.div}`)).statusCode).toBe(200);
+  });
+
+  it("corrects a mistyped email: the new one signs in, the old one stops, sessions end", async () => {
+    await mustCreate("typo");
+    await prisma.user.update({ where: { id: s.ids.typo }, data: { passwordHash } });
+    await tokenFor("typo");
+    const fix = (who: string, body: object, token = s.admin) => call(token, "POST", `/hr-employees/${s.ids[who]}/email`, body);
+    expect((await fix("typo", { email: mail("emp"), reason: "Typo" })).json().code).toBe("EMAIL_IN_USE");
+    expect((await fix("typo", { email: mail("typo"), reason: "Typo" })).json().code).toBe("EMAIL_UNCHANGED");
+    expect((await fix("typo", { email: "not-an-email", reason: "Typo" })).statusCode).toBe(400);
+    expect((await fix("owner", { email: mail("owner2"), reason: "Typo" })).json().code).toBe("OWNER_PROTECTED");
+    expect((await fix("admin", { email: mail("admin2"), reason: "Typo" })).json().code).toBe("CANNOT_EDIT_SELF");
+
+    const ok = await fix("typo", { email: mail("fixed").toUpperCase(), reason: "Typo in the email" });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(ok.json().employee.email).toBe(mail("fixed"));
+    expect(await prisma.refreshToken.count({ where: { userId: s.ids.typo } })).toBe(0);
+    expect((await login(mail("typo"))).statusCode).toBe(401);
+    expect((await login(mail("fixed"))).statusCode).toBe(200);
+  });
+
+  it("deletes a record only while nothing has been recorded for the person", async () => {
+    await mustCreate("mistake");
+    await mustCreate("worked");
+    await prisma.hrLeaveRequest.create({
+      data: { tenantId: s.t, userId: s.ids.worked!, leaveType: "CL", startDate: new Date("2026-03-02"), endDate: new Date("2026-03-02"), days: 1, reason: "Family" },
+    });
+    const del = (who: string, token = s.admin, reason = "Created by mistake") => call(token, "POST", `/hr-employees/${s.ids[who]}/delete`, { reason });
+    expect((await del("worked")).json().code).toBe("HAS_HISTORY");
+    expect((await del("admin", s.owner)).json().code).toBe("HAS_TEAM");
+    expect((await del("owner")).json().code).toBe("OWNER_PROTECTED");
+    expect((await del("admin")).json().code).toBe("CANNOT_DELETE_SELF");
+    expect((await del("mistake", s.admin, "")).statusCode).toBe(400);
+
+    const ok = await del("mistake");
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(await prisma.user.findUnique({ where: { id: s.ids.mistake } })).toBeNull();
+    expect(await prisma.user.findUnique({ where: { id: s.ids.worked } })).not.toBeNull();
+    expect((await call(s.admin, "GET", `/hr-employees/${s.ids.mistake}`)).statusCode).toBe(404);
   });
 
   it("is closed on Pro, and the records are still there after upgrading again", async () => {

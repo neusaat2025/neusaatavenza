@@ -311,3 +311,8 @@ A client asked how HR and payroll work for people paid on incentive or commissio
 - **Screens:** People › Agent Payouts (web). The employee page asks for the reason and hides the salary panel for agents. Mobile 1.0.3+4 shows the TDS line and the paid sentence.
 - **Tests:** `agent-tds.test.ts` (9), integration `hr-agent-payouts` (9), web `lib/agent-pay.test.ts`, mobile `incentive_payment_status_test.dart`.
 - **Mobile version:** numbered from what is on Play (build 2/1.0.2 then), so this build is 1.0.3+4.
+- **Demo data** (`services/demo/demo-incentive-pay.ts`, nightly rebuild):
+  - Amit Singh is commission-based, with a ₹9,000 salary and a ₹12,000 minimum, so last month's payslip has a top-up.
+  - Farhan Qureshi (farhan@demo.avenza.test) is a commission agent with a PAN and bank, on Amit's Headquarters, and has no tour plans.
+  - Incentive treatment is confirmed. "Monthly sales commission" (last month): Ravi ₹4,500 and Amit ₹6,000 wait for this month's payslip, Priya ₹3,800 waits for approval, Farhan ₹12,000 waits with TDS ₹540.
+  - "Quarterly growth bonus" (last quarter): Ravi ₹8,000 without ESI; Farhan ₹15,000 paid, no TDS.

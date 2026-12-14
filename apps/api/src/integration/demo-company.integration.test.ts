@@ -57,7 +57,7 @@ describe.skipIf(!url)("demo company (real database)", { timeout: 120_000 }, asyn
     const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });
     expect(tenant.maxWageWorkers).toBeGreaterThan(0);
     const profiles = await prisma.employeeProfile.findMany({ where: { tenantId: tenant.id } });
-    expect(profiles).toHaveLength(8);
+    expect(profiles).toHaveLength(9); // 8 employees and Farhan, the commission agent
     for (const p of profiles) {
       expect(p.dateOfBirth, p.employeeCode).not.toBeNull();
       expect(p.bankIfsc, p.employeeCode).toMatch(/^[A-Z]{4}0[A-Z0-9]{6}$/);
@@ -149,7 +149,8 @@ describe.skipIf(!url)("demo company (real database)", { timeout: 120_000 }, asyn
     const { approvedWorkdayPlan } = await import("../services/payroll/approved-workday-plan.js");
     const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });
     const today = istToday();
-    const reps = await prisma.user.findMany({ where: { tenantId: tenant.id, role: "mr" }, orderBy: { email: "asc" } });
+    // Farhan, the commission agent, is not an employee and plans no tours.
+    const reps = await prisma.user.findMany({ where: { tenantId: tenant.id, role: "mr", employeeProfile: { is: { payBasis: { not: "agent" } } } }, orderBy: { email: "asc" } });
     for (const rep of reps) {
       const mine = new Set((await prisma.repTerritoryAssignment.findMany({ where: { tenantId: tenant.id, repId: rep.id } })).map((a) => a.territoryId));
       const days = await prisma.tourPlanDay.findMany({ where: { tenantId: tenant.id, tourPlan: { repId: rep.id } }, include: { tourPlan: true } });
@@ -196,6 +197,27 @@ describe.skipIf(!url)("demo company (real database)", { timeout: 120_000 }, asyn
 
   // e-Detailing showed "Service issue" (2026-12-07): the demo's detailing
   // items named files that were never uploaded, so the offline download failed.
+  it("shows incentives in payroll, a commission-based rep topped up to the minimum wage, and an agent paid after TDS", async () => {
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });
+    const by = (local: string) => prisma.user.findUniqueOrThrow({ where: { email: `${local}@demo.avenza.test` }, include: { employeeProfile: true } });
+    const [amit, farhan, ravi] = [await by("amit"), await by("farhan"), await by("rep")];
+    expect(amit.employeeProfile).toMatchObject({ payBasis: "commission" });
+    expect(Number(amit.employeeProfile!.minimumMonthlyWage)).toBe(12000);
+    const amitsSlip = await prisma.hrPayroll.findFirstOrThrow({ where: { tenantId: tenant.id, userId: amit.id, status: "paid" } });
+    expect((amitsSlip.allowances as Record<string, number>)["Minimum wage top-up"]).toBeGreaterThan(0);
+    expect(farhan.employeeProfile).toMatchObject({ payBasis: "agent", panLast4: "321K" });
+    expect(await prisma.hrEmployeeCtc.count({ where: { userId: farhan.id } })).toBe(0);
+    expect(await prisma.hrPayroll.count({ where: { userId: farhan.id } })).toBe(0);
+    const agent = await prisma.hrAgentPayout.findMany({ where: { tenantId: tenant.id }, orderBy: { createdAt: "asc" } });
+    expect(agent.map((a) => [Number(a.gross), Number(a.tds), a.state])).toEqual([[15000, 0, "paid"], [12000, 540, "waiting"]]);
+    const lines = await prisma.hrPayLine.findMany({ where: { tenantId: tenant.id, sourceType: "incentive" } });
+    expect(lines.map((l) => [l.userId === ravi.id ? "ravi" : l.userId === amit.id ? "amit" : "other", l.mapping, Number(l.amount), l.state]).sort()).toEqual([
+      ["amit", "incentive:monthly", 6000, "allocated"], ["ravi", "incentive:monthly", 4500, "allocated"], ["ravi", "incentive:periodic", 8000, "allocated"],
+    ]);
+    expect(lines.every((l) => l.targetMonth !== null)).toBe(true);
+    expect(await prisma.incentivePayout.count({ where: { tenantId: tenant.id, status: "computed" } })).toBe(1);
+  });
+
   it("uploads a real file for every e-Detailing item", async () => {
     const { getObjectStream } = await import("../lib/storage.js");
     const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: DEMO_SLUG } });

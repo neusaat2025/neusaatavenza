@@ -36,7 +36,8 @@ export async function seedDemoExpensePay(prisma: PrismaClient, tenantId: string,
   await setUpExpensePayDefaults(owner);
   const view = await getExpensePayroll(owner) as { mappings: Array<{ source: string; componentId: string | null }> };
   for (const m of view.mappings) {
-    if (!m.componentId || m.source === "expense:entertainment") continue;
+    // Incentives are confirmed with their own treatment (demo-incentive-pay.ts).
+    if (!m.componentId || m.source === "expense:entertainment" || m.source.startsWith("incentive:")) continue;
     await savePayMapping(owner, { source: m.source, componentId: m.componentId, outsidePayroll: false, treatment: NO_TREATMENT, notes: "Reimbursement against actuals.", confirmed: true });
   }
   await prisma.hrPayMapping.updateMany({ where: { tenantId, source: "expense:entertainment" }, data: { componentId: null, confirmed: false } });

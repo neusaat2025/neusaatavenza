@@ -6,6 +6,7 @@ import { istToday, seedDemoHr } from "./demo-hr.js";
 import { seedDemoField } from "./demo-field.js";
 import { seedDemoPayroll } from "./demo-payroll.js";
 import { seedDemoExpensePay } from "./demo-expense-pay.js";
+import { addDemoAgent, seedDemoIncentivePay } from "./demo-incentive-pay.js";
 
 /**
  * The demo company prospects are given (owner's decision, 2026-12-07): one
@@ -25,6 +26,8 @@ export const DEMO_LOGINS = [
   { email: mail("manager"), name: "Suresh Menon", as: "Area manager" },
   { email: mail("rep"), name: "Ravi Kumar", as: "Field rep" },
   { email: mail("priya"), name: "Priya Nair", as: "Field rep" },
+  { email: mail("amit"), name: "Amit Singh", as: "Field rep on commission (minimum wage top-up)" },
+  { email: mail("farhan"), name: "Farhan Qureshi", as: "Commission agent (paid outside payroll, TDS)" },
   { email: mail("staff"), name: "Anand Pillai", as: "Office staff (self-service)" },
 ] as const;
 
@@ -85,17 +88,22 @@ export async function buildDemoCompany(prisma: PrismaClient, password: string, l
 
   log("[demo] people and attendance…");
   const hrResult = await seedDemoHr(prisma, tenant.id, { owner, hr, manager, reps, staff: [anand, meena] }, today);
+  // Amit is paid mostly on commission, with the state minimum wage as his floor.
+  await prisma.employeeProfile.update({ where: { userId: reps[2]!.id }, data: { payBasis: "commission", minimumMonthlyWage: 12000 } });
+  const farhan = await addDemoAgent(prisma, tenant.id, { manager, amit: reps[2]!, hash, email: mail("farhan") });
   log("[demo] field days…");
   const field = await seedDemoField(prisma, tenant.id, { owner, manager, reps }, today);
   log("[demo] payroll…");
   const payroll = await seedDemoPayroll(prisma, tenant.id, owner, [
-    [owner, 150000], [hr, 60000], [manager, 75000], [reps[0]!, 35000], [reps[1]!, 32000], [reps[2]!, 30000], [anand, 28000], [meena, 18000], // Meena is under the ESI limit, so the ESI register has an entry
+    [owner, 150000], [hr, 60000], [manager, 75000], [reps[0]!, 35000], [reps[1]!, 32000], [reps[2]!, 9000], [anand, 28000], [meena, 18000], // Meena is under the ESI limit, so the ESI register has an entry
   ], today);
   for (const p of payroll.problems) log(`[demo] payroll note: ${p}`);
   log("[demo] travel and expenses in payroll…");
   const expensePay = await seedDemoExpensePay(prisma, tenant.id, { owner, manager, reps }, today);
+  log("[demo] incentives, commission and agent payouts…");
+  const incentivePay = await seedDemoIncentivePay(prisma, tenant.id, { owner, manager, ravi: reps[0]!, priya: reps[1]!, amit: reps[2]!, agent: farhan }, today);
   log(`[demo] ready: ${tenant.name} (${tenant.id}), ${hrResult.employees} people, ${field.fieldDays} field days, ${payroll.paid} payslips paid for ${payroll.month}/${payroll.year}`);
-  return { tenantId: tenant.id, payroll, field, hr: hrResult, expensePay };
+  return { tenantId: tenant.id, payroll, field, hr: hrResult, expensePay, incentivePay };
 }
 
 /** Deletes the demo company completely (rows and files) and builds it again. */

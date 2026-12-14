@@ -293,7 +293,7 @@ A client asked how HR and payroll work for people paid on incentive or commissio
   - Salaried people with no incentive lines are unchanged (golden cases pass).
 - **Screens:** the page is now "Claims & Incentive Pay"; the Incentives payout table shows the payroll status. Mobile: My incentives shows "To be paid in the … payslip" or where it was paid.
 - **Tests:** `approved-changes.test.ts` (top-up, pro-rating, PF-ticked commission, 50% rule), `pay-lines.test.ts`, integration `hr-incentive-payroll` (11 tests: pay basis, defaults, held then allocated, Mark paid refused, top-up payslip, paid sync, quarterly paid separately, agent refused, other company, external HRMS), mobile `incentive_payment_status_test.dart`.
-- **Not done yet:** tax on one-off pay setting (spread vs take at once), a wage register warning for repeated top-ups (the setting, import column and demo data are done). CA questions 29 to 32 in launch-plan.md.
+- **Not done yet:** tax on one-off pay setting (spread vs take at once), nothing (the setting, import column, demo data and the repeated top-up warning are done). CA questions 29 to 32 in launch-plan.md.
 - Shipped in 5d7ff48 (deployed 2026-12-14).
 
 ## Commission agents, paid outside payroll with TDS (2026-12-14, phase 2)
@@ -331,3 +331,9 @@ A client asked how HR and payroll work for people paid on incentive or commissio
 - The employee template is now `NEUSAAT_AVENZA_EMPLOYEES_V2`, with two new columns at the end: **Pay basis** (salaried, commission or agent; blank means salaried) and **Minimum monthly wage**. Old V1 files are still read (`TEMPLATE_HEADERS`).
 - The import refuses a row when the pay basis is unknown, when an agent is imported into a company without built-in payroll, when a minimum wage is given for someone not commission-based, or when a commission-based person has no minimum wage.
 - `CreateEmployee` takes `payBasis` and `minimumMonthlyWage`. Creating one by API gives the same checks (`MINIMUM_WAGE_REQUIRED` 400, `AGENT_NEEDS_PAYROLL` 409).
+
+## Warning for repeated minimum wage top-ups (2026-12-14)
+
+- The payroll month summary (`GET /hr-payroll/summary`) returns `repeatedTopUps`: people whose payslip this month has a "Minimum wage top-up" and whose payslips for at least the two months before had one too (`TOP_UP_WARN_MONTHS = 3`, looking back up to 12 months). It also gives how many months in a row and the total topped up.
+- Cancelled payslips don't count, so they break a run. The warning appears on the Payroll page under the month's totals. It only informs HR: it changes no pay.
+- It is on the Payroll page, not the Wage Register page, because that page is for daily-wage workers and commission-based people are paid through payroll.

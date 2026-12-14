@@ -184,6 +184,30 @@ describe.skipIf(!url)("Incentives in payroll (real database)", async () => {
     expect(mine.payouts.find((x) => x.id === ids.monthly)?.payment).toMatchObject({ state: "paid" });
   });
 
+  it("warns when the same person has needed a minimum wage top-up three months running", async () => {
+    const slip = await prisma.hrPayroll.findUniqueOrThrow({ where: { id: slipId } });
+    const { id: _id, createdAt: _c, updatedAt: _u, allowances, source, otherDeductions, ...rest } = slip;
+    const before = (n: number) => { const d = new Date(Date.UTC(MONTH.year, MONTH.month - 1 - n, 1)); return { month: d.getUTCMonth() + 1, year: d.getUTCFullYear() }; };
+    const copies = [];
+    for (const n of [1, 2]) {
+      copies.push((await prisma.hrPayroll.create({ data: { ...rest, ...before(n), allowances: allowances as object, source: source as object, otherDeductions: otherDeductions as object } })).id);
+    }
+    try {
+      const summary = await ok(call("admin", "GET", `/hr-payroll/summary?month=${MONTH.month}&year=${MONTH.year}`));
+      expect(summary.repeatedTopUps).toEqual([{ userId: ids.rep, name: expect.any(String), employeeCode: expect.any(String), months: 3, total: 12000 }]);
+      // The month before does not have three in a row.
+      expect((await ok(call("admin", "GET", `/hr-payroll/summary?month=${before(1).month}&year=${before(1).year}`))).repeatedTopUps).toEqual([]);
+      // A cancelled payslip breaks the run.
+      await prisma.hrPayroll.update({ where: { id: copies[0]! }, data: { status: "cancelled" } });
+      expect((await ok(call("admin", "GET", `/hr-payroll/summary?month=${MONTH.month}&year=${MONTH.year}`))).repeatedTopUps).toEqual([]);
+      await prisma.hrPayroll.update({ where: { id: copies[0]! }, data: { status: "paid" } });
+      // Another company sees none of it.
+      expect((await ok(call("outsider", "GET", `/hr-payroll/summary?month=${MONTH.month}&year=${MONTH.year}`))).repeatedTopUps).toEqual([]);
+    } finally {
+      await prisma.hrPayroll.deleteMany({ where: { id: { in: copies } } });
+    }
+  });
+
   it("records the one-off pay and its tax on the payslip, and can spread that tax instead", async () => {
     const slip = await prisma.hrPayroll.findUniqueOrThrow({ where: { id: slipId } });
     // ₹3,000 incentive and ₹4,000 top-up are taxable one-off pay; at this salary no tax is due.

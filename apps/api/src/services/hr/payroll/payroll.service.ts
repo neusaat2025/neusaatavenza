@@ -10,7 +10,7 @@ import { lockSalary, salaryForPayroll } from "./ctc.service.js";
 import { ADVISORY, BLOCKING, type PayDayNote } from "./pay-days.js";
 import { inLockOrder, lockPay, monthName } from "./pay-lock.js";
 import { lineFingerprint } from "./pay-lines.js";
-import { PayrollCalculationError, calculatePayroll, resolvePayrollPeriod, type TaxRegime } from "./payroll-calculation.js";
+import { MINIMUM_WAGE_TOP_UP, PayrollCalculationError, calculatePayroll, resolvePayrollPeriod, type TaxRegime } from "./payroll-calculation.js";
 import { PAY_PERSON, loadPayData, type PayPeriod } from "./payroll-data.js";
 import { tellPayrollMoved } from "./payroll-notify.service.js";
 import { currentFingerprint, markIncluded, payslipsMoved, payslipsWithLines, variableFor } from "./expense-payroll.service.js";
@@ -441,7 +441,49 @@ export async function monthlyTotals(tenantId: string, when: z.output<typeof Mont
     prisma.hrPayroll.aggregate({ where: { ...where, status: { not: "cancelled" } }, _sum: TOTALS }),
   ]);
   const count = Object.fromEntries(Object.keys(NEXT).map((s) => [s, counts.find((c) => c.status === s)?._count ?? 0])) as Record<HrPayrollStatus, number>;
-  return { ...when, counts: count, totals: numbers(sums._sum) };
+  return { ...when, counts: count, totals: numbers(sums._sum), repeatedTopUps: await repeatedTopUps(tenantId, when) };
+}
+
+/** Months in a row of minimum wage top-ups after which HR is asked to review the arrangement. */
+export const TOP_UP_WARN_MONTHS = 3;
+const TOP_UP_LOOK_BACK = 12;
+const topUpOf = (allowances: Prisma.JsonValue) => Number((allowances as Record<string, unknown> | null)?.[MINIMUM_WAGE_TOP_UP] ?? 0) || 0;
+
+/**
+ * People whose payslip this month has a minimum wage top-up, and whose
+ * payslips for at least the two months before had one too. Cancelled payslips
+ * do not count, so they break the run. A repeated top-up means the commission
+ * does not reach the minimum, so the pay arrangement needs a look.
+ */
+async function repeatedTopUps(tenantId: string, { month, year }: { month: number; year: number }) {
+  const now = await prisma.hrPayroll.findMany({
+    where: { tenantId, month, year, status: { not: "cancelled" } },
+    select: { userId: true, allowances: true, user: { select: { name: true, employeeProfile: { select: { employeeCode: true } } } } },
+  });
+  const topped = now.filter((r) => topUpOf(r.allowances) > 0);
+  if (!topped.length) return [];
+  const earlier = Array.from({ length: TOP_UP_LOOK_BACK - 1 }, (_, i) => {
+    const d = new Date(Date.UTC(year, month - 2 - i, 1));
+    return { month: d.getUTCMonth() + 1, year: d.getUTCFullYear() };
+  });
+  const history = await prisma.hrPayroll.findMany({
+    where: { tenantId, userId: { in: topped.map((r) => r.userId) }, status: { not: "cancelled" }, OR: earlier },
+    select: { userId: true, month: true, year: true, allowances: true },
+  });
+  const byMonth = new Map(history.map((h) => [`${h.userId}|${h.year}-${h.month}`, topUpOf(h.allowances)]));
+  return topped
+    .map((r) => {
+      let months = 1, total = topUpOf(r.allowances);
+      for (const e of earlier) {
+        const amount = byMonth.get(`${r.userId}|${e.year}-${e.month}`) ?? 0;
+        if (amount <= 0) break;
+        months++;
+        total += amount;
+      }
+      return { userId: r.userId, name: r.user.name, employeeCode: r.user.employeeProfile?.employeeCode ?? "", months, total: Math.round(total * 100) / 100 };
+    })
+    .filter((r) => r.months >= TOP_UP_WARN_MONTHS)
+    .sort((a, b) => b.months - a.months || a.name.localeCompare(b.name));
 }
 
 /** HRMS subtracted from a number like 202601, so early in the year it lost last year's months. */

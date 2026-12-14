@@ -191,6 +191,23 @@ function PayRuns() {
               </span>
             </p>
           )}
+          {summary.data!.repeatedTopUps.length > 0 && (
+            <div className="pr-alert pr-alert-warning text-sm" role="status">
+              <div>
+                <p className="font-medium">
+                  {summary.data!.repeatedTopUps.length === 1 ? "1 person has" : `${summary.data!.repeatedTopUps.length} people have`} needed a minimum wage top-up for 3 months or more in a row
+                </p>
+                <p className="text-xs">Their commission does not reach the minimum wage, so the company is making up the difference each month. Review their pay arrangement: a fixed salary may suit them better.</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {summary.data!.repeatedTopUps.map((t) => (
+                    <li key={t.userId}>
+                      {t.name}{t.employeeCode && ` (${t.employeeCode})`}: {t.months} months, <span className="tabular-nums">{money(t.total)}</span> in top-ups
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          )}
         </>
       )}
 

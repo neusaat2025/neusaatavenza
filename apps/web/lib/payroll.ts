@@ -66,6 +66,8 @@ export interface PayrollCheck {
 export interface MonthTotals {
   counts: Record<PayrollStatus, number>;
   totals: { grossSalary: number; otAmount: number; totalDeductions: number; netSalary: number; employerPf: number; employerEsi: number };
+  /** People topped up to the minimum wage this month and at least the two before; `total` adds up the run. */
+  repeatedTopUps: Array<{ userId: string; name: string; employeeCode: string; months: number; total: number }>;
 }
 export interface GenerateAllResult {
   generated: number; next: string | null;

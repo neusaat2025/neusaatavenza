@@ -57,7 +57,8 @@ const AssignmentsBody = z.object({
 
 const ReconcileBody = z.object({ existingTerritoryId: z.string().min(1) });
 
-async function isValidTerritoryHead(
+/** Any active person in the company may head a Headquarter, whatever their role (owner, 2026-12-19). */
+export async function isValidTerritoryHead(
   tenantId: string,
   managerId: string | null | undefined,
   territory?: { id: string; source: string },
@@ -75,7 +76,7 @@ async function isValidTerritoryHead(
               { territoryAssignments: { some: { territoryId: territory.id } } },
             ],
           }
-        : { role: { in: ["manager", "admin", "super_admin"] } }),
+        : {}),
     },
     select: { id: true },
   });
@@ -306,7 +307,7 @@ export const territoriesRoutes: FastifyPluginAsync = async (app) => {
       const { tenantId, sub } = req.user;
       const { name, city, managerId, orgUnitId, latitude, longitude, geofenceRadiusMeters, address } = parsed.data;
       if (!(await isValidTerritoryHead(tenantId, managerId))) {
-        return reply.code(400).send({ error: "Headquarter head must be an active manager, admin, or super admin in this tenant" });
+        return reply.code(400).send({ error: "Headquarter head must be an active user in this tenant" });
       }
       if (orgUnitId) {
         const unit = await prisma.orgUnit.findFirst({ where: { id: orgUnitId, tenantId, type: "area" }, select: { id: true } });

@@ -552,8 +552,14 @@ class FieldDayController extends AsyncNotifier<FieldDaySessionModel?> {
     }
 
     final mutationId = _uuid.v4();
+    // Names the check-in this checkout ends. If it is queued and replays after
+    // the rep has checked in again, the server ignores it instead of closing
+    // the new check-in. A provisional offline segment has no server id yet;
+    // the server then compares capture time against that segment's start.
+    final segmentId = session.openSegment?.id;
     final payload = {
       'clientMutationId': mutationId,
+      if (segmentId != null && !segmentId.startsWith('pending:')) 'segmentId': segmentId,
       'evidence': _evidence(integrity),
       'summary': {'completedStops': session.completedStops, 'plannedStops': session.stops.length},
       if (endSelfieId != null) 'endSelfieId': endSelfieId,

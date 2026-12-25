@@ -262,6 +262,46 @@ describe("checking out", () => {
     expect(patch.effectiveEndAt).toEqual(new Date("2026-08-03T07:00:00.000Z"));
   });
 
+  /**
+   * A checkout queued offline replays whenever the outbox next drains. If the
+   * rep checked in again online in the meantime, that stale checkout used to
+   * close the *new* check-in seconds after it opened — "2 check-ins, 0m worked",
+   * and the app flipping back to "Checked out" right after "Syncing".
+   */
+  it("ignores a queued checkout captured before the open check-in started", async () => {
+    wireCheckout(); // seg-2 started 06:00
+    await FieldDayService.checkout({
+      tenantId: "t1", mrId: "rep-1", sessionId: "fd1",
+      clientMutationId: "stale-out", evidence: evidence({ capturedAt: "2026-08-03T05:30:00.000Z" }),
+    });
+    expect(prismaMock.fieldDaySegment.update).not.toHaveBeenCalled();
+    expect(prismaMock.fieldDaySession.update).not.toHaveBeenCalled();
+    expect(prismaMock.fieldDayEvent.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ type: "checkout_ignored", clientMutationId: "stale-out" }),
+    }));
+  });
+
+  it("ignores a checkout addressed to an earlier check-in", async () => {
+    wireCheckout();
+    await FieldDayService.checkout({
+      tenantId: "t1", mrId: "rep-1", sessionId: "fd1", segmentId: "seg-1",
+      clientMutationId: "old-seg-out", evidence: evidence(),
+    });
+    expect(prismaMock.fieldDaySegment.update).not.toHaveBeenCalled();
+    expect(prismaMock.fieldDaySession.update).not.toHaveBeenCalled();
+  });
+
+  it("trusts a matching segment id over a device clock that runs behind", async () => {
+    // A second phone a minute slow must still be able to check out.
+    wireCheckout();
+    await FieldDayService.checkout({
+      tenantId: "t1", mrId: "rep-1", sessionId: "fd1", segmentId: "seg-2",
+      clientMutationId: "out-skewed", evidence: evidence({ capturedAt: "2026-08-03T05:59:00.000Z" }),
+    });
+    expect(prismaMock.fieldDaySegment.update).toHaveBeenCalledTimes(1);
+    expect(prismaMock.fieldDaySession.update.mock.calls[0]![0].data.status).toBe("paused");
+  });
+
   it("is idempotent once already checked out", async () => {
     wireCheckout();
     prismaMock.fieldDaySegment.findFirst.mockResolvedValue(null);

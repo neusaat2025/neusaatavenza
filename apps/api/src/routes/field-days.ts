@@ -61,6 +61,8 @@ const StopActionBody = z.object({
 
 const CheckoutBody = z.object({
   clientMutationId: MutationId,
+  /** The check-in this checkout ends. Sent by newer builds; a mismatch is ignored as stale. */
+  segmentId: z.string().min(1).max(64).optional(),
   evidence: Evidence,
   summary: z.record(z.string(), z.unknown()).optional(),
   endSelfieId: z.string().optional(),

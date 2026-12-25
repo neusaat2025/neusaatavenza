@@ -972,7 +972,7 @@ export class FieldDayService {
    * [reconcileOpenSessions]). Checking in again opens segment N+1 on the same
    * day, preserving the planned route and every stop already completed.
    */
-  static async checkout(input: { tenantId: string; mrId: string; sessionId: string; clientMutationId: string; evidence: Evidence; summary?: unknown; endSelfieId?: string }) {
+  static async checkout(input: { tenantId: string; mrId: string; sessionId: string; segmentId?: string; clientMutationId: string; evidence: Evidence; summary?: unknown; endSelfieId?: string }) {
     // Replay lives on the segment: each check-out has its own mutation id, and
     // the session only ever remembers the most recent one.
     const replay = await prisma.fieldDaySegment.findUnique({
@@ -991,6 +991,36 @@ export class FieldDayService {
     // Already checked out. Idempotent rather than an error: a retried request
     // after a lost response must not look like a failure to the rep.
     if (!segment) return prisma.fieldDaySession.findUniqueOrThrow({ where: { id: session.id }, include: sessionInclude });
+
+    /**
+     * A checkout that was meant for an earlier check-in must not end this one.
+     *
+     * A checkout queued offline replays whenever the outbox drains. If the rep
+     * checked in again online in the meantime, it used to close the new
+     * check-in seconds after it opened, so the app flipped back to "Checked
+     * out" and the day showed several 0-minute check-ins. Newer builds name the
+     * segment they are closing. Older builds, and checkouts already sitting in
+     * a phone's queue, do not, so for those a capture time before the open
+     * segment's own start is taken as the proof. Both times come from the same
+     * device clock. The checkout is acknowledged rather than rejected, so the
+     * queue drops it and doesn't retry for ever.
+     */
+    const capturedAt = new Date(input.evidence.capturedAt);
+    const stale = input.segmentId
+      ? input.segmentId !== segment.id
+      : capturedAt.getTime() < segment.startedAt.getTime();
+    if (stale) {
+      await prisma.fieldDayEvent.upsert({
+        where: { sessionId_clientMutationId: { sessionId: session.id, clientMutationId: input.clientMutationId } },
+        create: { sessionId: session.id, type: "checkout_ignored", clientMutationId: input.clientMutationId,
+          occurredAt: capturedAt, trusted: false,
+          payload: json({ reason: input.segmentId ? "segment_mismatch" : "captured_before_open_segment",
+            requestedSegmentId: input.segmentId ?? null, openSegmentId: segment.id,
+            openSegmentStartedAt: segment.startedAt, evidence: input.evidence }) },
+        update: {},
+      });
+      return prisma.fieldDaySession.findUniqueOrThrow({ where: { id: session.id }, include: sessionInclude });
+    }
     await assertDeviceIntegrity({ tenantId: input.tenantId, userId: input.mrId, action: "field-day checkout", evidence: input.evidence, entityId: input.sessionId });
 
     /**

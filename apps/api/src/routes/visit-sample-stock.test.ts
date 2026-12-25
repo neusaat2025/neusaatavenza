@@ -64,6 +64,11 @@ vi.mock("../lib/access-control.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/access-control.js")>()),
   operationalTerritoryIds: operationalTerritoryIdsMock,
 }));
+// Stop matching moved into its own service in 1.3.10 and is tested there
+// (`visit-stop-reconciliation.service.test.ts`). Here only the wiring matters:
+// that the route calls it inside the visit transaction.
+const { reconcileVisitStopsMock } = vi.hoisted(() => ({ reconcileVisitStopsMock: vi.fn() }));
+vi.mock("../services/visit-stop-reconciliation.service.js", () => ({ reconcileVisitStops: reconcileVisitStopsMock }));
 vi.mock("../services/payroll/approved-workday-plan.js", () => ({
   approvedWorkdayPlan: vi.fn().mockResolvedValue({ eligible: false, reason: "approved_plan_required" }),
 }));
@@ -170,11 +175,13 @@ describe("a rep logging a visit right now", () => {
     const res = await app.inject({ method: 'POST', url: '/visits', payload: { ...payload, samples: [] } });
     expect(res.statusCode).toBe(201);
     expect(prismaMock.selfieVerification.findFirst).not.toHaveBeenCalled();
-    expect(prismaMock.__tx.fieldDayStop.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
-      status: 'checked_in', entityType: 'doctor', entityId: 'doc-1',
-      session: expect.objectContaining({ tenantId: 't1', mrId: 'rep-1', status: 'active' }),
-    }) }));
-    expect(prismaMock.__tx.fieldDayStop.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'completed', visitId: 'v-1' }) }));
+    // Called with the transaction client, so the stop completes or rolls back
+    // together with the visit.
+    expect(reconcileVisitStopsMock).toHaveBeenCalledTimes(1);
+    const [client, tenantId, repId, workDate] = reconcileVisitStopsMock.mock.calls[0]!;
+    expect(client).toBe(prismaMock.__tx);
+    expect([tenantId, repId]).toEqual(['t1', 'rep-1']);
+    expect(workDate).toBeInstanceOf(Date);
     await app.close();
   });
   it("issues the samples when stock is there", async () => {

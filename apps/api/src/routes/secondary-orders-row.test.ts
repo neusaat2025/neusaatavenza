@@ -60,6 +60,13 @@ vi.mock("../services/order-workflow.service.js", async original => ({
 }));
 vi.mock("../queues.js", () => ({ enqueueAudit: vi.fn(), redis: { get: vi.fn(), setex: vi.fn(), incr: vi.fn() } }));
 vi.mock("../services/order-notify.service.js", () => notifyMock);
+// Booking also updates the rep's day report, which now consults the approved
+// tour plan and the DCR table. None of that is what this file tests, and it is
+// covered in the DCR service's own tests, so the day report is stubbed here.
+vi.mock("../services/daily-dcr.service.js", async (original) => ({
+  ...(await original<typeof import("../services/daily-dcr.service.js")>()),
+  upsertDayDcr: vi.fn().mockResolvedValue(null),
+}));
 vi.mock("../services/order-number.service.js", async (original) => ({
   ...await original<Record<string, unknown>>(),
   allocateSecondaryOrderNumber: vi.fn(async () => "SO-TEST-0001"),

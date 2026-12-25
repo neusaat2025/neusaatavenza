@@ -114,7 +114,8 @@ describe("DCR escalation routing", () => {
 
   it("names the rep and territory, so the approver knows why it is theirs", () => {
     expect(fn).toContain("d.rep?.name");
-    expect(fn).toContain("Territory:");
+    // Shown to users as "Headquarter" since the territory master was renamed.
+    expect(fn).toContain("Headquarter:");
   });
 
   it("routes an unassigned escalation to administrators instead of broadcasting it", () => {

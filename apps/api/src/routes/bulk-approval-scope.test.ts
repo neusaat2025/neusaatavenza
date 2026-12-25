@@ -18,6 +18,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
     rbacPermission: { findMany: vi.fn(async () => []) },
+    // Read by the warehouse-staff check (1.2.38). No row means no custody
+    // departments are configured; a missing table would make it fail closed.
+    hrmsIntegration: { findUnique: vi.fn(async () => null) },
+    // `resolveUserAccess` also grants entry from assigned orders and stock
+    // requests; this admin has none.
+    order: { findFirst: vi.fn(async () => null) },
+    stockRequest: { findFirst: vi.fn(async () => null) },
     dcr: { updateMany: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
     dcrRevision: { updateMany: vi.fn() },
     expense: {
@@ -26,7 +33,13 @@ const { prismaMock } = vi.hoisted(() => ({
     },
     allowanceRate: { findMany: vi.fn() },
     approvalStep: { create: vi.fn() },
-    user: { findFirst: vi.fn(), findMany: vi.fn() },
+    // Plan entitlements (Avenza) read the company row; none means no plan
+    // restrictions, so every module counts as switched on.
+    tenant: { findUnique: vi.fn(async () => null) },
+    // Custom HR role grants (Avenza); this caller holds none.
+    tenantRolePermission: { findMany: vi.fn(async () => []) },
+    // `count` is the warehouse check's "staff chosen by hand" lookup; none here.
+    user: { findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn(async () => 0) },
     $transaction: vi.fn(),
   },
 }));

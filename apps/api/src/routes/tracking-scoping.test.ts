@@ -18,6 +18,9 @@ import { trackingRoutes } from "./tracking.js";
 const { prismaMock, redisMock } = vi.hoisted(() => ({
   prismaMock: {
     hrmsIntegration: { findUnique: vi.fn(async () => null) },
+    // Read by `managerEffectiveScopeEnabled` (1.3.11). No settings means the
+    // inherited-Headquarter scope is off, the default for every company.
+    tenant: { findUnique: vi.fn(async () => null) },
     user: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn() },
     territory: { findMany: vi.fn() },
     repCurrentLocation: { findMany: vi.fn() },

@@ -169,7 +169,9 @@ for (const t of TYPES) {
     // One case per field, driven off the complete payload, so adding a required
     // field to the schema without adding it here shows up as a passing test for
     // a field that is no longer being removed.
-    for (const key of ["ownerName", "phone", "gstNo", "foodLicenseNo", "latitude", "longitude"]) {
+    // The map pin is still required: without both coordinates a record never
+    // appears in `/tour-plan/nearby`.
+    for (const key of ["latitude", "longitude"]) {
       it(`refuses a create with no ${key}`, async () => {
         const payload = t.complete() as Record<string, unknown>;
         delete payload[key];
@@ -182,20 +184,23 @@ for (const t of TYPES) {
       });
     }
 
-    it(`refuses a create with no ${t.contact}`, async () => {
-      // The two types name this column differently, and sending the other
-      // spelling is silently dropped rather than rejected — so the test has to
-      // use each type's own key.
-      const payload = t.complete() as Record<string, unknown>;
-      delete payload[t.contact];
-      expect((await post(payload)).statusCode).toBe(400);
-    });
+    // Version 1.3.22 made the contact and statutory fields optional on every
+    // client type (API, importer, web and mobile forms together): field teams
+    // were blocked from adding a client whose licence numbers they did not have
+    // to hand. They are still format-checked when supplied, below. The two
+    // types name the contact and licence columns differently, so each type's
+    // own key is used.
+    for (const key of ["ownerName", "phone", "gstNo", "foodLicenseNo", t.contact, t.licence]) {
+      it(`accepts a create with no ${key}`, async () => {
+        const payload = t.complete() as Record<string, unknown>;
+        delete payload[key];
 
-    it(`refuses a create with no ${t.licence}`, async () => {
-      const payload = t.complete() as Record<string, unknown>;
-      delete payload[t.licence];
-      expect((await post(payload)).statusCode).toBe(400);
-    });
+        const res = await post(payload);
+
+        expect(res.statusCode, res.body).toBe(201);
+        expect(written()[key] ?? null).toBeNull();
+      });
+    }
 
     it("refuses a blank value as firmly as a missing one", async () => {
       // `"  "` passes a naive presence check and then sits in the column looking
@@ -328,11 +333,14 @@ describe("the farm spreadsheet import", () => {
     expect(res.json()).toMatchObject({ created: 1, failed: 0 });
   });
 
-  it("requires owner, contact and licences, exactly as the form does", async () => {
-    // Admins asked for imported farms to be no less complete than typed ones.
+  it("leaves owner, contact and licences optional, exactly as the form does", async () => {
+    // Imported farms follow the same rules as typed ones; since 1.3.22 those
+    // fields are optional on the form too.
     for (const missing of ["ownerName", "contactPerson", "gstNo", "drugLicenseNo", "foodLicenseNo"]) {
+      vi.clearAllMocks();
+      beforeEachBody();
       const res = await bulk({ rows: rows({ [missing]: undefined }) });
-      expect(res.json(), missing).toMatchObject({ created: 0, failed: 1 });
+      expect(res.json(), missing).toMatchObject({ created: 1, failed: 0 });
     }
   });
 
@@ -342,16 +350,10 @@ describe("the farm spreadsheet import", () => {
     expect(res.json()).toMatchObject({ created: 0, failed: 1 });
   });
 
-  it("still insists on what a spreadsheet can supply", async () => {
-    // Name, address, city, territory and phone are all columns in the file, so
-    // a row missing one is a bad row rather than a limitation of the format.
-    for (const bad of [
-      [{ name: "X", city: "Pune", territoryId: "ter1", phone: "9876543210" }],
-      [{ name: "X", address: "Village Road", city: "Pune", territoryId: "ter1" }],
-    ]) {
-      const res = await bulk({ rows: bad });
-      expect(res.json(), JSON.stringify(bad)).toMatchObject({ created: 0, failed: 1 });
-    }
+  it("still insists on a name, which every row can supply", async () => {
+    // Address, city and phone became optional in 1.3.22; the name did not.
+    const res = await bulk({ rows: rows({ name: "" }) });
+    expect(res.json()).toMatchObject({ created: 0, failed: 1 });
   });
 });
 

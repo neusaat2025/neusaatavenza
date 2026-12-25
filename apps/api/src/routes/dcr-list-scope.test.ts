@@ -16,7 +16,12 @@ import Fastify, { type LightMyRequestResponse } from "fastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { prismaMock, scopeMock } = vi.hoisted(() => ({
-  prismaMock: { dcr: { findMany: vi.fn(), count: vi.fn() } },
+  prismaMock: {
+    dcr: { findMany: vi.fn(), count: vi.fn() },
+    // `reportingApprovalSubjects` reads the caller first; only an active
+    // manager has a reporting line to approve for, so null means none.
+    user: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
+  },
   scopeMock: { repScopeWhere: vi.fn(), assertRepVisible: vi.fn() },
 }));
 

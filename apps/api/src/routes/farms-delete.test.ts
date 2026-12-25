@@ -137,28 +137,30 @@ describe("delete is soft", () => {
 });
 
 describe("the create contract the web form has to match", () => {
-  it("address and city are required, which is why the form marks them", () => {
-    // The web form left both unmarked and unvalidated, so a farm could be
-    // submitted without them and the API answered with a bare 400 naming no
-    // field. Read from the schema rather than round-tripped, so this fails when
-    // the contract changes rather than when a mock drifts.
+  it("address and city are optional, but checked when supplied", () => {
+    // Version 1.3.22 made both optional (API, importer and both forms
+    // together). Read from the schema rather than round-tripped, so this fails
+    // when the contract changes rather than when a mock drifts.
     const source = readFileSync("src/routes/farms.ts", "utf8");
     const create = source.slice(
       source.indexOf("const CreateFarm"),
       source.indexOf("// `isActive` is update-only"),
     );
-    expect(create).toContain("address: z.string().trim().min(2)");
-    expect(create).toContain("city: z.string().trim().min(2)");
     // `.trim()` ahead of `.min(2)` is the part worth pinning: without it a
     // field holding two spaces passes a length check and reaches the column
     // looking like a value somebody entered.
+    expect(create).toContain('address: z.string().trim().min(2).optional().or(z.literal("")');
+    expect(create).toContain('city: z.string().trim().min(2).optional().or(z.literal("")');
   });
 
-  it("the web form marks both, and blocks on them", () => {
+  it("the web form does not mark them required, matching the API", () => {
+    // A form that marks a field the API accepts blank blocks a save the
+    // server would have taken.
     const form = readFileSync("../web/app/(app)/farms/page.tsx", "utf8");
     for (const id of ["f-addr", "f-city"]) {
-      const field = form.slice(form.indexOf(`htmlFor="${id}"`) - 200, form.indexOf(`id="${id}"`) + 220);
-      expect(field, `${id} is not marked required`).toContain("required");
+      const start = form.indexOf(`htmlFor="${id}"`);
+      const label = form.slice(form.lastIndexOf("<Field", start), form.indexOf(">", start));
+      expect(label, `${id} is marked required`).not.toContain("required");
     }
   });
 });

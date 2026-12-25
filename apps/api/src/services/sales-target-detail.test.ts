@@ -228,5 +228,7 @@ describe("bulk upload", () => {
     expect(book.getWorksheet("Periods")!.getColumn(1).values).toContain(thisMonth.label);
     expect(book.getWorksheet("Targets")!.getCell("C9").dataValidation.formulae![0]).toContain("$C9&");
     expect(book.definedNames.getRanges("OwnerList").ranges[0]).toMatch(/^'?Headquarters'?!\$A\$2/);
-  });
+    // Builds and re-reads a whole workbook: about 2 s alone, but past the 5 s
+    // default when the full suite runs alongside it.
+  }, 20_000);
 });

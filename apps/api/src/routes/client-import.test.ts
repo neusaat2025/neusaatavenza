@@ -117,8 +117,10 @@ describe("the chemist upload template", () => {
     await book.xlsx.load(res.rawPayload as any);
     expect(book.getWorksheet("_meta")!.getCell("B1").value).toBe("MGAVENZA_CLIENTS_CHEMIST_V2");
     const headers = (book.getWorksheet("Chemists")!.getRow(1).values as string[]).filter(Boolean);
-    expect(headers).toContain("Phone *");
-    expect(headers).toContain("GST no *");
+    // Optional since 1.3.22, so not starred; the Headquarter still is.
+    expect(headers).toContain("Phone");
+    expect(headers).toContain("GST no");
+    expect(headers).not.toContain("Phone *");
     expect(headers).toContain("Headquarter *");
     expect(headers).toContain("Route");
     expect(headers).toContain("Area");
@@ -127,7 +129,7 @@ describe("the chemist upload template", () => {
     const territories = book.getWorksheet("Headquarters")!.getColumn(1).values.filter(Boolean);
     expect(territories).toEqual(expect.arrayContaining(["Dharmapuri", "Salem (Salem)", "Salem (Attur)"]));
     // Phone is a text column, so Excel cannot rewrite it as 9.88E+09.
-    const phoneColumn = headers.indexOf("Phone *") + 1;
+    const phoneColumn = headers.indexOf("Phone") + 1;
     expect(book.getWorksheet("Chemists")!.getColumn(phoneColumn).numFmt).toBe("@");
   });
 });
@@ -139,18 +141,23 @@ describe("previewing an upload", () => {
     expect(res.json().token).toBeTruthy();
   });
 
-  it("requires every field the manual form requires, named by Excel row and column", async () => {
+  it("follows the manual form: optional fields may be blank, bad values and a missing name are named by Excel row and column", async () => {
+    // GST and owner became optional in 1.3.22, on the form and in the sheet.
+    // A value that is supplied is still format-checked, and the name is still
+    // required. Each row is a different chemist so none reads as a duplicate.
     const res = await validate([
-      { row: 2, values: sheetRow({ "GST no *": "" }) },
-      { row: 3, values: sheetRow({ "Phone *": "98765" }) },
-      { row: 4, values: sheetRow({ "Owner name *": "" }) },
+      { row: 2, values: sheetRow({ "Chemist name *": "Chemist A", "Phone *": "9876500002", "GST no *": "", "Owner name *": "" }) },
+      { row: 3, values: sheetRow({ "Chemist name *": "Chemist B", "Phone *": "98765" }) },
+      { row: 4, values: sheetRow({ "Chemist name *": "", "Phone *": "9876500004" }) },
     ]);
     const rows = res.json().rows;
-    expect(rows.map((r: any) => r.status)).toEqual(["error", "error", "error"]);
-    expect(rows[0]).toMatchObject({ row: 2, errors: [{ column: "GST no", message: "is required" }] });
+    expect(rows.map((r: any) => r.status)).toEqual(["ready", "error", "error"]);
+    expect(rows[1]).toMatchObject({ row: 3 });
     expect(rows[1].errors[0].column).toBe("Phone");
-    expect(rows[2].errors[0]).toMatchObject({ column: "Owner name", message: "is required" });
-    expect(res.json().token).toBeNull();
+    expect(rows[2].errors[0]).toMatchObject({ column: "Chemist name", message: "is required" });
+    // The ready row can still be imported, so the preview issues a token for it.
+    expect(res.json()).toMatchObject({ summary: { ready: 1, errors: 2 } });
+    expect(res.json().token).toBeTruthy();
   });
 
   it("explains an unknown or ambiguous territory instead of guessing", async () => {

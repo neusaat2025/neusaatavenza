@@ -53,6 +53,9 @@ function given(held: Array<{ id: string; name: string; city: string }>) {
 /** The manager's reporting line: who answers to whom, one level at a time. */
 function reports(byManager: Record<string, string[]>) {
   prismaMock.user.findMany.mockImplementation(async (args: any) => {
+    // The second query keeps only the active people of the walked line; every
+    // one of them is active here.
+    if (args?.where?.id?.in) return (args.where.id.in as string[]).map((id) => ({ id }));
     const frontier: string[] = args?.where?.managerId?.in ?? [];
     return frontier.flatMap((id) => (byManager[id] ?? []).map((r) => ({ id: r })));
   });
@@ -137,20 +140,40 @@ describe("who may file under which territory", () => {
     });
   });
 
-  it("asks about the whole subtree, not only the direct reports", async () => {
+  it("asks about the whole subtree, not only the direct reports, when inherited scope is on", async () => {
     // A manager-of-managers is the case that breaks if the walk stops at one
     // level: their juniors' territories disappear from their own write scope,
-    // and they can no longer fix a record two levels down.
+    // and they can no longer fix a record two levels down. Since 1.3.11 the
+    // line's Headquarters are inherited only where the company switches on
+    // `managerEffectiveHeadquarterScope`.
     const manager = { ...mr, sub: "mgr1", role: "manager" as const };
+    prismaMock.tenant.findUnique.mockResolvedValue({ settings: { features: { managerEffectiveHeadquarterScope: true } } });
+    prismaMock.territory.findMany.mockResolvedValue([]);
     reports({ mgr1: ["mgr2"], mgr2: ["rep1"] });
 
     await writableTerritoryIds(manager);
 
-    const where = prismaMock.territory.findMany.mock.calls[0]![0].where;
-    const asked: string[] = where.OR[0].managerId.in;
+    const lineQuery = prismaMock.territory.findMany.mock.calls
+      .map((call: any[]) => call[0].where)
+      .find((where: any) => where.OR);
+    const asked: string[] = lineQuery.OR[0].managerId.in;
     // Themselves included — a manager who personally owns a territory must keep
     // it even with no reports at all.
     expect([...asked].sort()).toEqual(["mgr1", "mgr2", "rep1"]);
+  });
+
+  it("keeps a manager to their own Headquarters when inherited scope is off, the default", async () => {
+    const manager = { ...mr, sub: "mgr1", role: "manager" as const };
+    prismaMock.tenant.findUnique.mockResolvedValue({ settings: {} });
+    prismaMock.territory.findMany.mockResolvedValue([]);
+    reports({ mgr1: ["mgr2"], mgr2: ["rep1"] });
+
+    await writableTerritoryIds(manager);
+
+    const lineQuery = prismaMock.territory.findMany.mock.calls
+      .map((call: any[]) => call[0].where)
+      .find((where: any) => where.OR);
+    expect(lineQuery).toBeUndefined();
   });
 
   it("refuses a manager whose line owns no territory, rather than opening it up", async () => {

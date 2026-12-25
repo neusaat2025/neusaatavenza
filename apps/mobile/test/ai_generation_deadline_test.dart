@@ -284,7 +284,10 @@ void main() {
     // wanted. For an agent whose whole licence to answer rests on not inventing
     // business facts, one turn's content leaking into another is the worst
     // failure available.
-    final client = File('lib/features/ai/llama_client.dart').readAsStringSync();
+    // Normalised: on a CRLF checkout the multi-line match below would miss.
+    final client = File('lib/features/ai/llama_client.dart')
+        .readAsStringSync()
+        .replaceAll('\r\n', '\n');
 
     test('clears the cache before generating', () {
       expect(client, contains('await controller.clearContext();'));

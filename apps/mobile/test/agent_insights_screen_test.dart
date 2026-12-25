@@ -17,7 +17,7 @@ void main() {
     test('/insights no longer opens the launcher', () {
       final router = read('lib/core/router/app_router.dart');
 
-      expect(router, contains('AppRoutes.insights, builder: (_, __) => const InsightsScreen()'));
+      expect(router, matches(RegExp(r'AppRoutes\.insights,\s*builder: \(_, __\) => const InsightsScreen\(\)')));
     });
   });
 

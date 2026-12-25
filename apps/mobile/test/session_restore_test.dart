@@ -20,6 +20,8 @@ import 'package:pharmarep_mobile/core/api/dio_client.dart';
 import 'package:pharmarep_mobile/features/auth/auth_notifier.dart';
 import 'package:pharmarep_mobile/features/auth/auth_state.dart';
 
+import 'support/memory_token_storage.dart';
+
 /// An adapter that never answers — a request handed to it hangs forever.
 /// Stands in for an unreachable API, which is what makes the timeout bite.
 class _HangingAdapter implements HttpClientAdapter {
@@ -44,8 +46,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   ProviderContainer containerWith(Dio dio) {
+    // Secure-storage keys are mocked per test below.
+    final storage = memoryTokenStorage();
     final container = ProviderContainer(
-      overrides: [apiClientProvider.overrideWithValue(dio)],
+      overrides: [
+        apiClientProvider.overrideWithValue(dio),
+        tokenStorageProvider.overrideWithValue(storage),
+      ],
     );
     addTearDown(container.dispose);
     return container;

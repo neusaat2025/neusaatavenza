@@ -91,14 +91,16 @@ void main() {
 
     test('update sends the full order, because the API revalidates it', () async {
       // PATCH /secondary-orders/:id parses with the *same* schema as create,
-      // so chemistId and a non-empty items array are mandatory. This used to
-      // send `{notes}` alone, which the API rejected with a 400 every time —
-      // "Edit notes" could never have worked.
+      // so the customer and a non-empty items array are mandatory. This used
+      // to send `{notes}` alone, which the API rejected with a 400 every time —
+      // "Edit notes" could never have worked. The customer is now sent as
+      // `customerId` + `customerType`, since an order can be for a stockist.
       final adapter = _RecordingAdapter('{"id":"o1","chemist":{"id":"c1"},"items":[]}');
       await PobApi(_dioWith(adapter))
           .update('o1', chemistId: 'c1', items: [line], notes: 'x');
       final body = adapter.calls.single.$3;
-      expect(body, contains('chemistId'));
+      expect(body, contains('customerId: c1'));
+      expect(body, contains('customerType: chemist'));
       expect(body, contains('items'));
       // Omitted optionals stay omitted rather than being sent as null.
       expect(body, isNot(contains('schemeId')));

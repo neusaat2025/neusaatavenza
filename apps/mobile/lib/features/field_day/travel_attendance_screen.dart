@@ -8,6 +8,7 @@ import '../../core/rbac/permissions.dart';
 import '../../core/theme/tokens.dart';
 import '../../shared/widgets/pr_badge.dart';
 import '../../shared/widgets/pr_card.dart';
+import '../../shared/widgets/unsaved_changes_guard.dart';
 import '../../shared/format/work_type.dart';
 
 List<Map<String, dynamic>> _attendanceReviewTimeline(
@@ -685,6 +686,19 @@ class _AttendanceReviewDialogState extends State<_AttendanceReviewDialog> {
   bool _saving = false;
   String? _error;
 
+  /// Back and Close ask before throwing away a typed comment; nothing closes
+  /// while a decision is being sent.
+  Future<void> _leave(bool didPop) async {
+    if (didPop || _saving) return;
+    final navigator = Navigator.of(context);
+    if (_comment.text.trim().isEmpty ||
+        await confirmDiscard(context,
+            title: 'Discard your review comment?',
+            message: 'The comment you typed has not been submitted.')) {
+      navigator.pop(false);
+    }
+  }
+
   @override
   void dispose() {
     _comment.dispose();
@@ -724,7 +738,8 @@ class _AttendanceReviewDialogState extends State<_AttendanceReviewDialog> {
     final timeline = _attendanceReviewTimeline(widget.row);
     final reviewerName = widget.review['reviewerName']?.toString();
     return PopScope(
-        canPop: !_saving,
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) => _leave(didPop),
         child: AlertDialog(
           title: const Text('Attendance evidence review'),
           content: SingleChildScrollView(
@@ -817,7 +832,7 @@ class _AttendanceReviewDialogState extends State<_AttendanceReviewDialog> {
               ])),
           actions: [
             TextButton(
-                onPressed: _saving ? null : () => Navigator.pop(context, false),
+                onPressed: _saving ? null : () => Navigator.maybePop(context),
                 child: const Text('Close')),
             if (widget.reassign != null)
               TextButton.icon(
@@ -863,6 +878,19 @@ class _ActivityConfirmationDialogState
   final _key = const Uuid().v4();
   bool _saving = false;
   String? _error;
+
+  /// Back and Cancel ask before throwing away a typed summary; nothing closes
+  /// while the outcome is being sent.
+  Future<void> _leave(bool didPop) async {
+    if (didPop || _saving) return;
+    final navigator = Navigator.of(context);
+    if (_summary.text.trim().isEmpty ||
+        await confirmDiscard(context,
+            title: 'Discard your activity summary?',
+            message: 'The summary you typed has not been submitted.')) {
+      navigator.pop(false);
+    }
+  }
   @override
   void dispose() {
     _summary.dispose();
@@ -901,7 +929,8 @@ class _ActivityConfirmationDialogState
 
   @override
   Widget build(BuildContext context) => PopScope(
-      canPop: !_saving,
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) => _leave(didPop),
       child: AlertDialog(
         title: const Text('Submit completed outcome'),
         content: SingleChildScrollView(
@@ -932,7 +961,7 @@ class _ActivityConfirmationDialogState
             ])),
         actions: [
           TextButton(
-              onPressed: _saving ? null : () => Navigator.pop(context, false),
+              onPressed: _saving ? null : () => Navigator.maybePop(context),
               child: const Text('Cancel')),
           FilledButton(
               onPressed: _saving ? null : _submit,

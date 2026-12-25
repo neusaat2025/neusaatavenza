@@ -6,6 +6,7 @@ Future<Map<String, dynamic>?> pickOrderParty(BuildContext context, String kind,
         {bool primary = false, String? territoryId}) =>
     showModalBottomSheet<Map<String, dynamic>>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
         builder: (_) =>

@@ -21,10 +21,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pharmarep_mobile/core/api/dio_client.dart';
+import 'package:pharmarep_mobile/core/diagnostics/mobile_diagnostics.dart';
 import 'package:pharmarep_mobile/features/auth/auth_notifier.dart';
 import 'package:pharmarep_mobile/features/auth/auth_state.dart';
 import 'package:pharmarep_mobile/features/profile/profile_screen.dart';
 import 'package:pharmarep_mobile/shared/widgets/pr_button.dart';
+
+import '../../support/memory_token_storage.dart';
 
 /// Answers `/users/me` with the given user, and 409s a password change the way
 /// the API does for an HRMS-governed account.
@@ -71,6 +74,11 @@ Map<String, dynamic> profile({bool? canChangePassword}) => {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // Restoring a session configures native diagnostics. The test platform is
+  // Android, so without a handler that call waits out its 2s timeout and is
+  // still pending when the widget tree is torn down.
+  setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(MobileDiagnostics.channel, (_) async => null));
 
   group('AppUser', () {
     test('a profile that says the password is external is believed', () {
@@ -112,7 +120,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [apiClientProvider.overrideWithValue(dio)],
+          overrides: [
+            apiClientProvider.overrideWithValue(dio),
+            tokenStorageProvider.overrideWithValue(memoryTokenStorage()),
+          ],
           child: const MaterialApp(home: ProfileScreen()),
         ),
       );
@@ -164,10 +175,12 @@ void main() {
         // No `canChangePassword` — an older record.
         'auth.user': jsonEncode(profile()),
       });
+      final tokens = memoryTokenStorage();
       final container = ProviderContainer(
         overrides: [
           apiClientProvider
               .overrideWithValue(Dio()..httpClientAdapter = _StubAdapter(profile())),
+          tokenStorageProvider.overrideWithValue(tokens),
         ],
       );
       addTearDown(container.dispose);
@@ -184,8 +197,7 @@ void main() {
 
       // And it survives the next launch, rather than being re-learned by another
       // failed attempt.
-      const storage = FlutterSecureStorage();
-      final cached = AppUser.tryDecode(await storage.read(key: 'auth.user'));
+      final cached = AppUser.tryDecode((await tokens.snapshot(force: true)).user);
       expect(cached?.canChangePassword, isFalse);
     });
   });

@@ -38,6 +38,13 @@ const _searchOnly = {
   'DcrFiltersSheet': 'filter fields; filters are a view, not unsaved work',
   'ExpenseFiltersSheet': 'filter fields; filters are a view, not unsaved work',
   'RcpaFiltersSheet': 'filter fields; filters are a view, not unsaved work',
+  'PlanDetailingSheet': 'search box — picks detailing material for a plan stop',
+  '_MaterialPicker': 'search box — picks detailing material during a visit',
+  '_Picker': 'search box — picks the party for an order',
+  '_PlacementPickerSheet':
+      'search box — picks a route or area; a typed new name is the pick itself',
+  '_ProductMultiPickerSheet':
+      'search box and category filter; ticked products return to the caller',
 };
 
 /// Guarded another way, deliberately.
@@ -45,6 +52,15 @@ const _guardedElsewhere = {
   'EventDetailSheet':
       'the feedback field lives in _FeedbackEditor, which already saves on blur '
           'and has its own Save button — a different mechanism, not an unguarded one',
+  'CompanyUpdateComposer':
+      'its own PopScope(canPop: false) asks "Discard unsaved changes?" when '
+          'dirty, and notices_screen opens it with enableDrag: false',
+  'CompanyUpdateDetail':
+      'its own PopScope(canPop: false) asks "Discard unsent comment?", and '
+          'notices_screen opens it with enableDrag: false',
+  '_FieldDayDetail':
+      'the sheet has no field; its only input is the resolve-alert audit '
+          'comment dialog, opened with barrierDismissible: false',
 };
 
 // ---------------------------------------------------------------------------

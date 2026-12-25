@@ -46,9 +46,12 @@ void main() {
     final screen =
         File('lib/features/profile/appeal_screen.dart').readAsStringSync();
 
-    test('shows the filed appeal instead of the form', () {
+    test('shows the filed appeal, and further input only adds to it', () {
       expect(screen, contains('if (s.hasAppealed) ...['));
-      expect(screen, contains('] else ...['));
+      // The box stays (1.2.94) so a rep can add context, but the button and
+      // hint say it is an addition, not a replacement.
+      expect(screen, contains("s.hasAppealed ? 'Add supporting update'"));
+      expect(screen, contains('without replacing anything already submitted'));
     });
 
     test('says it is waiting on the manager', () {

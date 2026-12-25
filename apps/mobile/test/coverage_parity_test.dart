@@ -383,7 +383,7 @@ void main() {
         tester,
         plan: CoveragePlan.fallback,
         interact: (t) async {
-          await t.tap(find.byTooltip('Increase Tier A visits'));
+          await t.tap(find.byTooltip('Increase Category A visits'));
           await t.pump();
           await t.tap(find.text('Save targets'));
         },
@@ -413,7 +413,7 @@ void main() {
             tierAFreq: 0, tierBFreq: 1, tierCFreq: 1, coverageTargetPct: 80),
         interact: (t) async {
           final decrease = t.widget<IconButton>(find.ancestor(
-            of: find.byTooltip('Decrease Tier A visits'),
+            of: find.byTooltip('Decrease Category A visits'),
             matching: find.byType(IconButton),
           ));
           expect(decrease.onPressed, isNull);

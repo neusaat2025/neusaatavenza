@@ -14,6 +14,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pharmarep_mobile/core/api/dio_client.dart';
 import 'package:pharmarep_mobile/core/db/entity_cache.dart';
@@ -23,6 +24,8 @@ import 'package:pharmarep_mobile/core/theme/app_theme.dart';
 import 'package:pharmarep_mobile/features/auth/auth_notifier.dart';
 import 'package:pharmarep_mobile/features/auth/auth_state.dart';
 import 'package:pharmarep_mobile/features/modules/operational_module_screen.dart';
+
+import 'support/memory_token_storage.dart';
 
 class _StubAdapter implements HttpClientAdapter {
   _StubAdapter(this.body);
@@ -71,6 +74,8 @@ void main() {
   );
 
   Future<void> pumpModule(WidgetTester tester, String path, String body) async {
+    // The screen checks the session generation before it loads anything.
+    FlutterSecureStorage.setMockInitialValues({});
     final dio = Dio(BaseOptions(baseUrl: 'https://example.test'));
     dio.httpClientAdapter = _StubAdapter(body);
 
@@ -81,6 +86,7 @@ void main() {
       // the network as the only source of rows.
       entityCacheProvider.overrideWith((ref) => throw StateError('no cache in test')),
       apiClientProvider.overrideWithValue(dio),
+      tokenStorageProvider.overrideWithValue(memoryTokenStorage()),
     ]);
     addTearDown(container.dispose);
 

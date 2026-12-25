@@ -19,6 +19,7 @@ import 'core/update/update_service.dart';
 import 'features/ai/daily_brief/daily_brief_workmanager.dart';
 import 'features/ai/model_manager/model_manager.dart';
 import 'features/auth/auth_notifier.dart';
+import 'features/auth/auth_state.dart';
 import 'features/field_day/field_day_controller.dart';
 import 'shared/haptics.dart';
 import 'shared/widgets/biometric_gate.dart';
@@ -91,7 +92,15 @@ class _PharmaRepAppState extends ConsumerState<PharmaRepApp> with WidgetsBinding
 
   Future<void> _initializeNotifications() async {
     if (_notificationsStarted) return;
-    final auth = await ref.read(authNotifierProvider.future);
+    final AuthState auth;
+    try {
+      auth = await ref.read(authNotifierProvider.future);
+    } catch (_) {
+      // A failed restore leaves nobody signed in to register for; the router
+      // already sends that state to login. Unawaited, so rethrowing would only
+      // surface as an uncaught error.
+      return;
+    }
     if (!mounted || _notificationsStarted || auth.user == null) return;
     _notificationsStarted = true;
     final notifications = ref.read(notificationsServiceProvider);

@@ -19,6 +19,7 @@
 // never runs — leaving the user parked whatever (2) decided.
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pharmarep_mobile/core/rbac/permissions.dart';
@@ -58,6 +59,20 @@ class _PendingOnAuthChange extends PermissionsNotifier {
     final user = ref.watch(authNotifierProvider).value?.user;
     if (user == null) return const PermissionState();
     return gate.future;
+  }
+}
+
+/// Unmounts the app and runs whatever was left queued.
+///
+/// Once signed in, the shell's screens start real requests; under
+/// `flutter test` they fail at once, and Dio delivers the failure through a
+/// zero-length timer per interceptor. Those are still queued when the body ends, which the
+/// binding reports as a leak, though nothing is actually left running.
+Future<void> _unmount(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  // Each interceptor hands the failure on through another such timer.
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
   }
 }
 
@@ -129,5 +144,6 @@ void main() {
 
     expect(find.byType(LoginScreen), findsNothing);
     expect(find.byType(SplashScreen), findsNothing);
+    await _unmount(tester);
   });
 }

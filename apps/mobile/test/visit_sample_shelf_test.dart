@@ -12,7 +12,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-String _read(String path) => File(path).readAsStringSync();
+String _read(String path) => File(path).readAsStringSync().replaceAll('\r\n', '\n');
 
 void main() {
   const screen = 'lib/features/visits/visit_logging_screen.dart';
@@ -30,7 +30,7 @@ void main() {
   test('a product with nothing on the shelf cannot be picked', () {
     final source = _read(screen);
     expect(source, contains('.where((p) => p.available > 0)'));
-    expect(source, contains('No usable free-sample stock is available on this territory shelf.'));
+    expect(source, contains('No usable free-sample stock is available on this Headquarter shelf.'));
   });
 
   test('visit logging does not expose allocation tables or placeholder product rows', () {
@@ -38,7 +38,7 @@ void main() {
     expect(source, isNot(contains('Stock and allocation context')));
     expect(source, isNot(contains('Your quota balance')));
     expect(source, isNot(contains("?? 'Product'")));
-    expect(source, contains('No products selected. Add only the samples actually handed over during this visit.'));
+    expect(source, contains('Add a product only if an additional sample was actually handed over.'));
   });
 
   test('batch usability is server-authoritative', () {
@@ -51,7 +51,10 @@ void main() {
 
   test('availability uses a stable day key and refreshes after resume', () {
     final source = _read(screen);
-    expect(source, contains('late final DateTime _availabilityDate'));
+    // The key's date is the visit's own date, a State field set once, not a
+    // `DateTime.now()` taken during build.
+    expect(source, contains('get _availabilityKey => (\n        date: widget.date,'));
+    expect(source, contains('DateTime _date = DateTime.now();'));
     expect(source, contains('sampleAvailabilityProvider(_availabilityKey)'));
     expect(source, contains('AppLifecycleState.resumed'));
     expect(

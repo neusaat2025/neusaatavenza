@@ -683,10 +683,13 @@ class _TodayProgress extends StatelessWidget {
     // Plan-derived when there is a plan; the dashboard's own numbers otherwise.
     final stops = route?.stops ?? const <LiveStop>[];
     final hasPlan = stops.isNotEmpty;
-    final plannedTotal = hasPlan ? stops.length : today.planned;
-    final completed = hasPlan ? stops.where((s) => s.isDone).length : today.completed;
+    // Without a route, every figure comes from the dashboard's plan totals, so
+    // "N to go" and "All done" cannot disagree (`isClear` reads
+    // `plannedRemaining`; an older API's `planned` count stands in for it).
+    final plannedTotal = hasPlan ? stops.length : today.total;
+    final completed = hasPlan ? stops.where((s) => s.isDone).length : today.plannedCompleted;
     final missed = stops.where((s) => s.isMissed).length;
-    final remaining = hasPlan ? stops.where((s) => s.isPending).length : today.planned;
+    final remaining = hasPlan ? stops.where((s) => s.isPending).length : today.plannedRemaining;
     final progress = hasPlan
         ? (plannedTotal == 0 ? 0.0 : (completed + missed) / plannedTotal)
         : today.progress;

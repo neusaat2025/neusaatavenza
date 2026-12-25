@@ -19,6 +19,7 @@ Future<void> shareSecondaryOrder(BuildContext context, Dio api, String id,
   };
   final choice = await showModalBottomSheet<String>(
       context: context,
+      useRootNavigator: true,
       builder: (context) => SafeArea(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
             const ListTile(
@@ -38,6 +39,7 @@ Future<void> shareSecondaryOrder(BuildContext context, Dio api, String id,
       if (!context.mounted) return;
       await showModalBottomSheet<void>(
           context: context,
+          useRootNavigator: true,
           isScrollControlled: true,
           builder: (context) => SafeArea(
               child: SizedBox(

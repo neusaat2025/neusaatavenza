@@ -44,6 +44,8 @@ class DashboardScreen extends ConsumerWidget {
     final user = ref.watch(authNotifierProvider).valueOrNull?.user;
     final summary = ref.watch(dashboardSummaryProvider);
     return Scaffold(
+      // Inside AppShell, which already resizes for the keyboard.
+      resizeToAvoidBottomInset: false,
       body: PrRefreshIndicator(
         onRefresh: () {
           ref.read(aviRefreshProvider.notifier).state++;

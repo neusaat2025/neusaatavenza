@@ -26,13 +26,15 @@ void main() {
       // `valueOrNull`, not `value`: on an `AsyncError` Riverpod's `.value`
       // getter rethrows, and an exception raised inside `redirect` takes down
       // navigation for the whole app rather than for one screen.
-      expect(router, contains('.valueOrNull?.isLocked ?? false'));
-      expect(router, isNot(contains('.value?.isLocked')));
+      // `isRestricted` covers a lock and a compliance restriction alike. The
+      // patterns allow for the formatter's line breaks.
+      expect(router, matches(RegExp(r'\.valueOrNull\?\.isRestricted\s*\?\?\s*false')));
+      expect(router, isNot(matches(RegExp(r'\.value\?\.is(Locked|Restricted)'))));
     });
 
     test('the appeal itself stays reachable', () {
       // Redirecting the appeal to the appeal would be a loop.
-      expect(router, contains('AppRoutes.appeal, AppRoutes.settings, AppRoutes.profile'));
+      expect(router, matches(RegExp(r'AppRoutes\.appeal,\s*AppRoutes\.settings,\s*AppRoutes\.profile')));
     });
 
     test('settings and profile stay reachable, so nobody is trapped', () {
@@ -55,7 +57,7 @@ void main() {
     });
 
     test('the drawer is not built', () {
-      expect(shell, contains('drawer: locked ? null :'));
+      expect(shell, matches(RegExp(r'drawer:\s*locked\s*\?\s*null\s*:')));
     });
 
     test('the bottom bar is not built', () {

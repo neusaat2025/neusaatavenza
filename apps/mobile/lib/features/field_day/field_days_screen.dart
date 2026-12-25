@@ -48,6 +48,8 @@ class _FieldDaysScreenState extends ConsumerState<FieldDaysScreen> {
     }
 
     return Scaffold(
+      // Inside AppShell, which already resizes for the keyboard.
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(title: const Text('Field Days')),
       body: RefreshIndicator(
         onRefresh: _refresh,
@@ -139,7 +141,7 @@ class _FieldDaysScreenState extends ConsumerState<FieldDaysScreen> {
 
   Future<void> _resolve(FieldDayAlertModel alert) async {
     final controller = TextEditingController();
-    final reason = await showModalBottomSheet<String>(context: context, isScrollControlled: true, builder: (context) => Padding(
+    final reason = await showModalBottomSheet<String>(context: context, useRootNavigator: true, isScrollControlled: true, builder: (context) => Padding(
       padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('Resolve alert', style: Theme.of(context).textTheme.titleLarge), const SizedBox(height: 12),
@@ -162,7 +164,7 @@ class _FieldDaysScreenState extends ConsumerState<FieldDaysScreen> {
 
   void _openDay(String sessionId, {String? alertId}) {
     ref.invalidate(managerFieldDayDetailProvider(sessionId));
-    showModalBottomSheet<void>(context: context, isScrollControlled: true, useSafeArea: true,
+    showModalBottomSheet<void>(context: context, useRootNavigator: true, isScrollControlled: true, useSafeArea: true,
       builder: (_) => _FieldDayDetail(sessionId: sessionId, alertId: alertId));
   }
 }
@@ -266,7 +268,8 @@ class _FieldDayDetail extends ConsumerWidget {
 
   Future<void> _resolve(BuildContext context, WidgetRef ref, String id) async {
     final controller = TextEditingController();
-    final reason = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(
+    // A stray tap outside must not throw away a typed audit comment.
+    final reason = await showDialog<String>(context: context, barrierDismissible: false, builder: (dialogContext) => AlertDialog(
       title: const Text('Resolve alert'),
       content: TextField(controller: controller, autofocus: true, minLines: 3, maxLines: 5, decoration: const InputDecoration(labelText: 'Audit comment *')),
       actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')), FilledButton(onPressed: () {

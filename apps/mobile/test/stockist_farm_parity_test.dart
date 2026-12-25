@@ -80,16 +80,21 @@ void main() {
     });
 
     test('required fields mirror the API schema', () {
-      // CreateStockist: these five are min(2).
-      for (final key in ['name', 'address', 'city', 'contactName', 'ownerName']) {
+      // Since 1.3.22 CreateStockist requires only the name; the headquarter is
+      // enforced by the route. Everything else is optional, and the min(2)
+      // fields still carry their length for when they are given.
+      for (final key in ['territory', 'name']) {
         expect(fieldOf(stockists, key).required, isTrue, reason: '$key is required');
+      }
+      for (final key in ['address', 'city', 'contactName', 'ownerName']) {
+        expect(fieldOf(stockists, key).required, isFalse, reason: '$key is optional');
         expect(fieldOf(stockists, key).minLength, 2, reason: '$key is min(2)');
       }
-      // Phone and the three statutory numbers are required without a length —
-      // their validators decide the shape. Phone used to be optional, which is
-      // how stockists exist with no way to reach them.
+      // Phone and the statutory numbers are optional, but their validators
+      // still decide the shape when a value is given.
       for (final key in ['phone', 'gstNo', 'dlNo', 'foodLicenseNo']) {
-        expect(fieldOf(stockists, key).required, isTrue, reason: '$key is required');
+        expect(fieldOf(stockists, key).required, isFalse, reason: '$key is optional');
+        expect(fieldOf(stockists, key).validator, isNotNull, reason: '$key is format-checked');
       }
       // Email stays optional on both platforms — see the note in
       // client-validation.ts. So does the alternate number.
@@ -156,14 +161,10 @@ void main() {
     });
 
     test('required fields mirror CreateFarm', () {
-      // Was {name, address, city}. A farm with no contact, no licence and no
-      // GST number has nothing an order can be raised against.
+      // Since 1.3.22 CreateFarm requires only the name, plus the headquarter
+      // the route enforces.
       final required = farms.fields.where((f) => f.required).map((f) => f.key).toSet();
-      expect(required, {
-        'name', 'address', 'city',
-        'contactPerson', 'ownerName', 'phone',
-        'gstNo', 'drugLicenseNo', 'foodLicenseNo',
-      });
+      expect(required, {'territory', 'name'});
       expect(fieldOf(farms, 'email').required, isFalse);
       expect(fieldOf(farms, 'phone2').required, isFalse);
     });

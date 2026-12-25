@@ -268,7 +268,9 @@ class _PlanSamplesSheetState extends ConsumerState<PlanSamplesSheet> {
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(context),
+                // Closes only this reason dialog (it has no PopScope); spelled
+                // maybePop like every other Cancel in a guarded sheet.
+                onPressed: () => Navigator.maybePop(context),
                 child: const Text('Cancel')),
             FilledButton(
               onPressed: reason.text.trim().length < 3

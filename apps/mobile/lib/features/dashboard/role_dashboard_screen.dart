@@ -423,6 +423,7 @@ class _RoleDashboardScreenState extends ConsumerState<RoleDashboardScreen>
   void _employeeCoverageFilters() {
     showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         builder: (sheetContext) => StatefulBuilder(
             builder: (context, updateSheet) =>
@@ -729,6 +730,7 @@ class _RoleDashboardScreenState extends ConsumerState<RoleDashboardScreen>
   void _leadershipFilters() {
     showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         builder: (sheetContext) => StatefulBuilder(
             builder: (context, updateSheet) =>

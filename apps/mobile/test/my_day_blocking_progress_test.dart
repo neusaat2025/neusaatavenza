@@ -69,7 +69,7 @@ void main() {
     test('it is released before the reason dialog is shown', () {
       // Otherwise the retry raises a second barrier, and this frame's `finally`
       // pops after the retry has already cleaned up — closing a real route.
-      final branch = body.substring(body.indexOf('if (_needsReason(failure)'));
+      final branch = body.substring(body.indexOf('if (_needsReason(error, failure)'));
       final ask = branch.indexOf('_askReason');
       expect(ask, greaterThan(0));
       expect(branch.substring(0, ask), contains('barrierUp = false;'));
@@ -78,8 +78,8 @@ void main() {
     test('the retry after a reason gets its own barrier', () {
       // This is the reported symptom: submit the reason, then 3-5 seconds of
       // nothing. The retry is a fresh `_run`, so it raises one on the way in.
-      final branch = body.substring(body.indexOf('if (_needsReason(failure)'));
-      expect(branch, contains('return _run(stop, action, reason: given);'));
+      final branch = body.substring(body.indexOf('if (_needsReason(error, failure)'));
+      expect(branch, contains('return _run(stop, action, reason: given, prepared: draft);'));
     });
   });
 }

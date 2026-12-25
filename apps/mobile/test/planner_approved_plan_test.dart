@@ -7,8 +7,9 @@
 // above the list (which does read `/daily-plan`) described a different day from
 // the list beneath it.
 //
-// The slate is still correct for a day with no approved plan — that is what it
-// was built for — so this checks the precedence, not the removal.
+// Since 1.3.7 the slate is not a fallback either: a day without an approved
+// field route is empty, because a scored slate would put unrelated clients in
+// front of the rep as if they were the plan.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -20,26 +21,32 @@ void main() {
       .where((l) => !l.trimLeft().startsWith('//') && !l.trimLeft().startsWith('*'))
       .join('\n');
 
-  group('precedence', () {
-    test('the approved plan is consulted before the slate', () {
-      final approvedAt = code.indexOf('_approvedStops(');
-      final slateAt = code.indexOf('_api.today()');
-      expect(approvedAt, greaterThan(-1), reason: 'approved stops must be read');
-      expect(slateAt, greaterThan(-1), reason: 'the slate stays the fallback');
-      expect(approvedAt, lessThan(slateAt),
-          reason: 'reading the slate first would make it the primary source again');
+  group('the approved plan is the only source', () {
+    final build = code.substring(
+      code.indexOf('Future<DayPlan> buildToday'),
+      code.indexOf('Future<List<PlannedSlot>> _approvedStops'),
+    );
+
+    test('the approved plan is read', () {
+      expect(build, contains('_approvedStops('));
     });
 
-    test('a plan with stops short-circuits the slate entirely', () {
-      expect(code, contains('if (approved.isNotEmpty) return _rebuild(approved, start, from)'));
+    test('the scored slate is never consulted', () {
+      expect(build, isNot(contains('_api.today()')));
     });
 
-    test('the slate still serves an unplanned day', () {
-      expect(code, contains('return _schedule(slate, start, from)'));
+    test('a plan with stops is scheduled as approved', () {
+      expect(build, contains('return _rebuild(approved, start, from)'));
     });
 
-    test('a failed plan fetch falls through rather than emptying the day', () {
-      // A network blip must not present the rep with no day at all.
+    test('a day without an approved field route is empty', () {
+      expect(build, contains('if (approved.isEmpty)'));
+      expect(build, contains('slots: const []'));
+      final fn = code.substring(code.indexOf('Future<List<PlannedSlot>> _approvedStops'));
+      expect(fn.substring(0, 700), contains('if (!plan.hasApprovedFieldRoute) return const []'));
+    });
+
+    test('a failed plan fetch yields an empty day, not unrelated clients', () {
       final fn = code.substring(code.indexOf('Future<List<PlannedSlot>> _approvedStops'));
       expect(fn.substring(0, 700), contains('return const []'));
       expect(fn.substring(0, 700), contains('catch'));

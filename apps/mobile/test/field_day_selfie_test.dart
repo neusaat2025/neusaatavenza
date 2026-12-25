@@ -137,7 +137,7 @@ void main() {
     test('reads the server tracking cadence and upload policy', () {
       final policy = FieldDayConfig.fromJson(const {
         'policy': {
-          'movingIntervalSeconds': 25,
+          'movingIntervalSeconds': 45,
           'stationaryIntervalSeconds': 110,
           'uploadIntervalSeconds': 55,
           'maxBatchSize': 80,
@@ -145,11 +145,18 @@ void main() {
         },
       }).policy;
 
-      expect(policy.movingIntervalSeconds, 25);
+      expect(policy.movingIntervalSeconds, 45);
       expect(policy.stationaryIntervalSeconds, 110);
       expect(policy.uploadIntervalSeconds, 55);
       expect(policy.maxBatchSize, 80);
       expect(policy.trustedAccuracyMeters, 90);
+    });
+
+    test('a cadence below the 30 second floor falls back to the default', () {
+      final policy = FieldDayConfig.fromJson(const {
+        'policy': {'movingIntervalSeconds': 25},
+      }).policy;
+      expect(policy.movingIntervalSeconds, 30);
     });
 
     test('older servers can still supply flushIntervalSeconds', () {

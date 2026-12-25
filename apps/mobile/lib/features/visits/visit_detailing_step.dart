@@ -107,7 +107,7 @@ class _VisitDetailingStepState extends ConsumerState<VisitDetailingStep> {
   }
 
   Future<void> _addMaterial() async {
-    final picked = await showModalBottomSheet<DetailingAsset>(context: context, useSafeArea: true,
+    final picked = await showModalBottomSheet<DetailingAsset>(context: context, useRootNavigator: true, useSafeArea: true,
       isScrollControlled: true, builder: (_) => const _MaterialPicker());
     if (picked == null || !mounted || widget.items.any((item) => item.asset.id == picked.id)) return;
     setState(() => widget.items.add(VisitDetailingDraft(asset: picked, planned: false)));

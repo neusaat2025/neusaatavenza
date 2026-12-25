@@ -317,6 +317,7 @@ class _LiveAviState extends ConsumerState<_LiveAvi>
     if (!mounted) return;
     await showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         builder: (_) => FractionallySizedBox(
             heightFactor: .8,

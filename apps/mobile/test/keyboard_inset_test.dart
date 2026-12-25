@@ -72,7 +72,11 @@ String _classOf(File file) {
 /// anything new.
 Set<String> _shellNested(List<File> screens) {
   final shell = _shellBlock();
-  final nested = {for (final f in screens) _classOf(f)}..removeWhere((n) => n.isEmpty || !shell.contains(n));
+  // Seed with every class the ShellRoute builds, not only `*Screen` ones: a
+  // workspace such as `ExpensesWorkspace` is a route that hosts screens.
+  final nested = {
+    for (final m in RegExp(r'\b([A-Z]\w+)\(').allMatches(shell)) m.group(1)!,
+  };
 
   // Pushes from any file under lib/, not just the screens being checked: a
   // shell-nested screen with no field of its own can still push one that has.
@@ -82,7 +86,10 @@ Set<String> _shellNested(List<File> screens) {
     final source = entity.readAsStringSync();
     final from = RegExp(r'class (\w+) extends').firstMatch(source)?.group(1);
     if (from == null) continue;
-    for (final m in RegExp(r'=> ?(\w+Screen)\(').allMatches(source)) {
+    // Both pushes (`=> XScreen(`) and embedding (a workspace's tab body
+    // constructing `XScreen(`) render inside the pusher's navigator.
+    for (final m in RegExp(r'\b(\w+Screen)\(').allMatches(source)) {
+      if (m.group(1) == from) continue;
       (pushes[from] ??= <String>{}).add(m.group(1)!);
     }
   }
@@ -101,6 +108,17 @@ Set<String> _shellNested(List<File> screens) {
   return nested;
 }
 
+/// Whether any other file under lib/ constructs [name].
+bool _referencedElsewhere(String name, File own) {
+  final use = RegExp('\\b$name\\(');
+  for (final entity in Directory('lib').listSync(recursive: true)) {
+    if (entity is! File || !entity.path.endsWith('.dart')) continue;
+    if (entity.path.replaceAll(r'\', '/') == own.path.replaceAll(r'\', '/')) continue;
+    if (use.hasMatch(entity.readAsStringSync())) return true;
+  }
+  return false;
+}
+
 void main() {
   final allScreens = _screensWithInput().toList();
   final nested = _shellNested(allScreens);
@@ -111,6 +129,9 @@ void main() {
     expect(nested, contains('CourseDetailScreen'),
         reason: 'CourseDetailScreen is pushed from the shell-nested e-learning '
             'screen, so the nesting check must reach it through that push');
+    expect(nested, contains('ExpensesScreen'),
+        reason: 'ExpensesScreen is a tab body of the shell route '
+            'ExpensesWorkspace, so the nesting check must reach it through that');
   });
 
   test('every shell-nested screen that takes input opts out of the second resize', () {
@@ -142,6 +163,8 @@ void main() {
     for (final file in allScreens) {
       final name = _classOf(file);
       if (name.isEmpty || nested.contains(name)) continue; // shell-nested
+      // A screen nothing constructs is not reachable, so neither rule applies.
+      if (!_referencedElsewhere(name, file)) continue;
       final source = file.readAsStringSync();
       if (source.contains('resizeToAvoidBottomInset: false')) {
         wrong.add(file.path.replaceAll(r'\', '/'));

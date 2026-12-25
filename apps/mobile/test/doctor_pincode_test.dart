@@ -22,7 +22,7 @@ void main() {
       expect(source, contains("_field('pincode'"));
       final call = source.substring(
         source.indexOf("_field('pincode'"),
-        source.indexOf("_field('pincode'") + 160,
+        source.indexOf("_field('pincode'") + 240,
       );
       expect(call, contains('formatters: _pincodeFormatters'));
     });

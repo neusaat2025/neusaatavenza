@@ -160,6 +160,7 @@ class _DoctorDetailScreenState extends ConsumerState<DoctorDetailScreen> {
           // Editing from the detail screen changes the same master record the
           // pickers cache, so it has to propagate identically.
           ref.invalidate(doctorsQueryProvider);
+          ref.invalidate(doctorDirectoryProvider);
         },
       ),
     );

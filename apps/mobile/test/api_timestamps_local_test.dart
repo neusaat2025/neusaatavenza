@@ -35,8 +35,13 @@ void main() {
         // is a calendar key, not an instant, and parses as local already.
         if (line.contains('s.substring(0, 10)')) continue;
         // The conversion may sit on the following line when the call wraps.
-        final window = '$line${i + 1 < lines.length ? lines[i + 1] : ''}';
-        if (!window.contains('toLocal()')) {
+        // Up to two following lines, because a wrapped call puts the argument
+        // on its own line. An explicit `.toUtc()` is a deliberate choice for
+        // an instant that is compared or stored rather than shown (the
+        // evidence upload expiry round-trips through `toIso8601String`); the
+        // bug this guards against is a parse that converts nothing.
+        final window = lines.skip(i).take(3).join(' ');
+        if (!window.contains('toLocal()') && !window.contains('toUtc()')) {
           offenders.add('${f.uri.pathSegments.last}:${i + 1}  ${line.trim()}');
         }
       }

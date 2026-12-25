@@ -34,6 +34,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _BrokenStorage extends TokenStorage {
   _BrokenStorage() : super();
 
+  // Restore reads everything through one snapshot now, so that is where an
+  // invalidated key surfaces first.
+  @override
+  Future<SessionSnapshot> snapshot({bool force = false}) async =>
+      throw StateError('keystore key invalidated');
   @override
   Future<String?> readAccess() async =>
       throw StateError('keystore key invalidated');

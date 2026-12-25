@@ -189,7 +189,7 @@ void main() {
   group("today's progress", () {
     testWidgets('counts completed and remaining visits', (tester) async {
       await tester.pumpWidget(host(
-        stats: summary(today: const TodaySnapshot(planned: 3, completed: 5)),
+        stats: summary(today: const TodaySnapshot(plannedTotal: 8, plannedCompleted: 5, plannedRemaining: 3)),
       ));
       await tester.pumpAndSettle();
       expect(find.text("Today's progress"), findsOneWidget);
@@ -199,7 +199,7 @@ void main() {
 
     testWidgets('celebrates a cleared plan rather than showing a zero', (tester) async {
       await tester.pumpWidget(host(
-        stats: summary(today: const TodaySnapshot(planned: 0, completed: 6)),
+        stats: summary(today: const TodaySnapshot(plannedTotal: 6, plannedCompleted: 6)),
       ));
       await tester.pumpAndSettle();
       expect(find.text('All done'), findsOneWidget);
@@ -300,8 +300,9 @@ void main() {
     testWidgets('says so without blocking the day', (tester) async {
       await tester.pumpWidget(host());
       await tester.pumpAndSettle();
-      expect(find.text('No route planned'), findsOneWidget);
-      // Check-in stays available — the day is simply flagged for review.
+      expect(find.text('No approved plan'), findsOneWidget);
+      // The control is still offered; whether the day may start without an
+      // approved plan is decided when the check-in reaches the server.
       expect(find.text('Start day'), findsOneWidget);
     });
   });

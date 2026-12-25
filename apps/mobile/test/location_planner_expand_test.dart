@@ -143,7 +143,7 @@ void main() {
         File('lib/features/tour_plan/day_editor_sheet.dart').readAsStringSync();
 
     test('expanded swaps the scroll view for a bounded box', () {
-      expect(sheet, contains('if (_mapExpanded && editable && _locationMode)'));
+      expect(sheet, contains('if (_mapExpanded && editable && _planningMode == _PlanningMode.map)'));
       expect(sheet, contains('Expanded(child: planner)'));
     });
 

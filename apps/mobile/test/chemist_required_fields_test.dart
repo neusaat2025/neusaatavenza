@@ -21,15 +21,16 @@ void main() {
   final source = File('lib/features/chemists/chemists_screen.dart').readAsStringSync();
 
   group('the fields a chemist cannot be useful without', () {
-    test('every field CreateChemist requires is in the required table', () {
-      // A chemist created with a name and an address and nothing else has no
-      // number to call, no GST number to raise an invoice against, and no drug
-      // licence proving they may dispense at all.
+    test('only the shop name is required', () {
+      // Since 1.3.22 CreateChemist requires only the name (territory comes
+      // from the rep); everything else is optional on every client, so the
+      // sheet must not block a save the API would accept.
+      expect(source, contains("'name': (label:"));
       for (final key in [
-        'name', 'ownerName', 'contactName', 'address', 'city',
+        'ownerName', 'contactName', 'address', 'city',
         'phone', 'gstNo', 'dlNo', 'foodLicenseNo',
       ]) {
-        expect(source, contains("'$key': (label:"), reason: '$key is required by the API');
+        expect(source, isNot(contains("'$key': (label:")), reason: '$key is optional on the API');
       }
     });
 

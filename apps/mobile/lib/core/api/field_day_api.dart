@@ -658,8 +658,8 @@ class FieldDayAlertModel {
       type: json['type']?.toString() ?? 'alert',
       severity: json['severity']?.toString() ?? 'warning',
       status: json['status']?.toString() ?? 'open',
-      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
-          DateTime.now().toUtc(),
+      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '')?.toLocal() ??
+          DateTime.now(),
       repName: mr['name']?.toString() ?? 'Representative',
       territoryName: territory['name']?.toString(),
       evidence: json['evidence'] is Map

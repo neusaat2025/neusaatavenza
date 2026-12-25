@@ -37,7 +37,8 @@ void main() {
       });
       expect(t.id, 'd1');
       expect(t.name, 'Dr Rao');
-      expect(t.subtitle, 'Cardiology · Pune');
+      // City is only a fallback now; the second part is the headquarter path.
+      expect(t.subtitle, 'Cardiology');
       expect(t.latitude, 18.52);
     });
 
@@ -47,7 +48,17 @@ void main() {
       final chemist = VisitTarget.fromJson(VisitTargetType.chemist, {
         'id': 'c1', 'name': 'Sunrise Medicals', 'ownerName': 'A. Kulkarni', 'city': 'Pune',
       });
-      expect(chemist.subtitle, 'A. Kulkarni · Pune');
+      expect(chemist.subtitle, 'A. Kulkarni');
+
+      final cityOnly = VisitTarget.fromJson(VisitTargetType.chemist, {'id': 'c2', 'name': 'X', 'city': 'Pune'});
+      expect(cityOnly.subtitle, 'Pune');
+
+      final placed = VisitTarget.fromJson(VisitTargetType.chemist, {
+        'id': 'c3', 'name': 'Y', 'ownerName': 'B. Joshi',
+        'headquarter': {'name': 'Pune HQ'},
+        'orgPlacement': {'route': {'name': 'Route 4'}, 'area': {'name': 'Kothrud'}},
+      });
+      expect(placed.subtitle, 'B. Joshi · Pune HQ · Route 4 · Kothrud');
 
       final farm = VisitTarget.fromJson(VisitTargetType.farm, {'id': 'f1', 'farmName': 'Green Acres'});
       expect(farm.name, 'Green Acres');

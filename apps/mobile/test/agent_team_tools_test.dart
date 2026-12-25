@@ -110,7 +110,8 @@ void main() {
       // A-tier at 22 days outranks C-tier at 60: this is the order the visits
       // should be made in, not the order the numbers are largest in.
       expect(result.rows.map((r) => r.title), ['A old', 'A recent', 'C recent']);
-      expect(result.summary, contains('2 of them A-tier'));
+      // Shown to users as "Category" since 1.3.22.
+      expect(result.summary, contains('2 of them Category A'));
     });
 
     test('never-visited reads as words, not as 9999 days', () async {
@@ -130,8 +131,8 @@ void main() {
         ],
       });
 
-      expect(result.rows.single.trailing, contains('Tier C'));
-      expect(result.summary, isNot(contains('A-tier')));
+      expect(result.rows.single.trailing, contains('Category C'));
+      expect(result.summary, isNot(contains('Category A')));
     });
   });
 

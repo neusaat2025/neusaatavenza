@@ -487,7 +487,8 @@ void main() {
     test('the product picker shows company stock per row', () {
       final picker = File('lib/shared/widgets/product_multi_picker_sheet.dart').readAsStringSync();
       expect(screen, contains('showCompanyStock: true'));
-      expect(picker, contains("' · \${product.stock} in stock'"));
+      // In the product's own unit, e.g. "40 strips in stock".
+      expect(picker, contains("' · \${product.units.quantity(product.stock)} in stock'"));
     });
 
     test('the chosen line shows the same badge once a product is picked', () {

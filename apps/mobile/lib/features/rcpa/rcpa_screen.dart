@@ -82,6 +82,8 @@ class _RcpaScreenState extends ConsumerState<RcpaScreen> {
       useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
+      // Guarded sheet: a drag would pop past its discard prompt.
+      enableDrag: false,
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.94),
       builder: (_) => const RcpaFormSheet(),
     );
@@ -97,6 +99,8 @@ class _RcpaScreenState extends ConsumerState<RcpaScreen> {
       useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
+      // Guarded sheet: a drag would pop past its discard prompt.
+      enableDrag: false,
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.94),
       builder: (_) => RcpaDetailSheet(entry: entry),
     );

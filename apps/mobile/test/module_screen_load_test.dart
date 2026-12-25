@@ -8,13 +8,17 @@
 // spinner always goes away.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pharmarep_mobile/core/api/dio_client.dart';
 import 'package:pharmarep_mobile/core/db/entity_cache.dart';
 import 'package:pharmarep_mobile/core/navigation/app_module.dart';
 import 'package:pharmarep_mobile/core/theme/app_theme.dart';
 import 'package:pharmarep_mobile/features/auth/auth_notifier.dart';
 import 'package:pharmarep_mobile/features/auth/auth_state.dart';
 import 'package:pharmarep_mobile/features/modules/operational_module_screen.dart';
+
+import 'support/memory_token_storage.dart';
 
 class _FakeAuth extends AuthNotifier {
   _FakeAuth(this._state);
@@ -28,9 +32,15 @@ void main() {
   final team = AppModules.byPath('/team')!;
 
   Future<void> pump(WidgetTester tester, List<Override> overrides) async {
+    // The screen reads the session generation first; give it storage that
+    // works under `flutter test`, so each case reaches the path it is about.
+    FlutterSecureStorage.setMockInitialValues({});
     await tester.pumpWidget(
       ProviderScope(
-        overrides: overrides,
+        overrides: [
+          tokenStorageProvider.overrideWithValue(memoryTokenStorage()),
+          ...overrides,
+        ],
         child: MaterialApp(
           theme: AppTheme.light(),
           home: OperationalModuleScreen(module: team),

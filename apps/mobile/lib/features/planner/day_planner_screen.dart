@@ -153,6 +153,8 @@ class _DayPlannerScreenState extends ConsumerState<DayPlannerScreen> {
         _isOwnToday && (summary.valueOrNull?.hasApprovedFieldRoute ?? false);
 
     return Scaffold(
+      // Inside AppShell, which already resizes for the keyboard.
+      resizeToAvoidBottomInset: false,
       // Adding a visit always writes against the signed-in rep, so don't
       // offer it while a manager is reading someone else's day.
       floatingActionButton: showFieldPlanner

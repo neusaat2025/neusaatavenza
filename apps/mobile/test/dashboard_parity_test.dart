@@ -141,13 +141,35 @@ void main() {
       expect(t.planned, 3);
       expect(t.completed, 5);
       expect(t.onDuty, 1);
-      expect(t.total, 8);
+      // An older API sends no plan totals: the counts stand in for them.
+      expect(t.total, 3);
+      expect(t.plannedCompleted, 5);
+      expect(t.plannedRemaining, 3);
     });
 
-    test('progress is a fraction of the day, clamped', () {
-      expect(const TodaySnapshot(planned: 5, completed: 5).progress, 0.5);
-      // An unplanned extra visit must not overflow the bar.
-      expect(const TodaySnapshot(planned: 0, completed: 4).progress, 1.0);
+    test('reads the plan totals when the API sends them', () {
+      final t = TodaySnapshot.fromJson(const {
+        'planned': 2,
+        'completed': 4,
+        'plannedTotal': 6,
+        'plannedCompleted': 3,
+        'plannedRemaining': 2,
+        'additionalCompleted': 1,
+        'attendanceRequired': true,
+      });
+      expect(t.total, 6);
+      expect(t.plannedCompleted, 3);
+      expect(t.plannedRemaining, 2);
+      expect(t.additionalCompleted, 1);
+      expect(t.attendanceRequired, isTrue);
+    });
+
+    test('progress is a fraction of the plan, clamped', () {
+      expect(const TodaySnapshot(plannedTotal: 10, plannedCompleted: 5).progress, 0.5);
+      // Completions beyond the plan must not overflow the bar.
+      expect(const TodaySnapshot(plannedTotal: 2, plannedCompleted: 4).progress, 1.0);
+      // Unplanned extra visits do not count as progress through the plan.
+      expect(const TodaySnapshot(additionalCompleted: 4).progress, 0);
     });
 
     test('an empty day does not divide by zero', () {
@@ -157,9 +179,9 @@ void main() {
       expect(t.isClear, isTrue);
     });
 
-    test('a day is only clear when nothing is still planned', () {
-      expect(const TodaySnapshot(planned: 1, completed: 9).isClear, isFalse);
-      expect(const TodaySnapshot(planned: 0, completed: 9).isClear, isTrue);
+    test('a day is only clear when nothing in the plan remains', () {
+      expect(const TodaySnapshot(plannedRemaining: 1, plannedCompleted: 9).isClear, isFalse);
+      expect(const TodaySnapshot(plannedRemaining: 0, plannedCompleted: 9).isClear, isTrue);
     });
   });
 

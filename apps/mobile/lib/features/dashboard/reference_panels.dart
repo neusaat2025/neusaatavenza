@@ -266,6 +266,7 @@ class DashboardPairedChart extends StatelessWidget {
       final paired = other[row.from.toIso8601String()];
       showModalBottomSheet<void>(
           context: context,
+          useRootNavigator: true,
           builder: (context) => SafeArea(
               child: Padding(
                   padding: const EdgeInsets.all(24),

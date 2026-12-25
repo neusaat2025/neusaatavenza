@@ -18,16 +18,11 @@ void main() {
     });
 
     test('marks exactly the fields the API requires', () {
-      // Was {name, address, city} — everything else optional, which let a
-      // stockist be created with no phone number, no GST number and no licence:
-      // a record that looks complete in the list and cannot be ordered against.
-      // CreateStockist requires all of these now.
+      // Since 1.3.22 CreateStockist requires only the name, and the route
+      // enforces the headquarter. Requiring more on the phone would block a
+      // save the API accepts.
       final required = spec.fields.where((f) => f.required).map((f) => f.key).toSet();
-      expect(required, {
-        'name', 'address', 'city',
-        'contactName', 'ownerName', 'phone',
-        'gstNo', 'dlNo', 'foodLicenseNo',
-      });
+      expect(required, {'territory', 'name'});
     });
 
     test('mirrors the API min-length where there is one', () {
@@ -69,9 +64,10 @@ void main() {
       // string means what comes back differs from what was typed, with nothing
       // on screen to explain why.
       final phone = fieldOf(spec, 'phone');
-      expect(phone.required, isTrue);
+      expect(phone.required, isFalse);
       expect(phone.validator!('+91 98765 43210'), isNull);
       expect(phone.validator!('98765'), isNotNull);
+      expect(phone.validator!(''), isNull, reason: 'blank is missing, not malformed');
       expect(phone.normalise, isNotNull);
       expect(phone.normalise!('+91-98765-43210'), '9876543210');
       // The alternate number takes the same shape, and may be left out.

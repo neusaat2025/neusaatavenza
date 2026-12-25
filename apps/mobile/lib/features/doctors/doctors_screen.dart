@@ -151,15 +151,19 @@ class _DoctorsScreenState extends ConsumerState<DoctorsScreen> {
       useSafeArea: true,
       builder: (_) => AddDoctorSheet(
         initial: initial,
-        // The whole family, not `doctorDirectoryProvider(_directoryKey)`.
+        // Whole families, not `doctorDirectoryProvider(_directoryKey)`.
         //
-        // `doctorDirectoryProvider` is keyed by search string, and ten other
-        // screens watch it — visit logging, tour plan's day editor and stop
-        // picker, RCPA's form and filters, samples, DCR, expenses, detailing
-        // and events. Almost all of them read the unfiltered `''` key.
-        // Invalidating only the key this screen happens to be showing left a
-        // newly added doctor missing everywhere else until the app restarted.
-        onSaved: () => ref.invalidate(doctorDirectoryProvider),
+        // This screen's list is `doctorDirectoryProvider`, keyed by its
+        // filters. The pickers elsewhere — visit logging, tour plan's day
+        // editor and stop picker, RCPA's form and filters, samples, expenses —
+        // read `doctorsQueryProvider`, keyed by search string, and almost all
+        // of them the unfiltered `''` key. Invalidating only what this screen
+        // shows left a newly added doctor missing everywhere else until the
+        // app restarted.
+        onSaved: () {
+          ref.invalidate(doctorDirectoryProvider);
+          ref.invalidate(doctorsQueryProvider);
+        },
       ),
     );
   }

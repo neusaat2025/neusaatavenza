@@ -68,7 +68,7 @@ void main() {
     // The reported case: type, then tap Save. `onSubmitted` never fires on this
     // path, which is how the old numbers survived a save.
     final saved = await _openAndAct(tester, (t) async {
-      await t.enterText(_boxFor('Tier A visits'), '12');
+      await t.enterText(_boxFor('Category A visits'), '12');
       await t.pump();
     });
 
@@ -78,7 +78,7 @@ void main() {
 
   testWidgets('and the untouched targets are carried through unchanged', (tester) async {
     final saved = await _openAndAct(tester, (t) async {
-      await t.enterText(_boxFor('Tier A visits'), '12');
+      await t.enterText(_boxFor('Category A visits'), '12');
       await t.pump();
     });
 
@@ -130,7 +130,7 @@ void main() {
   testWidgets('typing past the maximum is clamped rather than rejected', (tester) async {
     // The API refuses anything outside 0..max, so a typo must not 400.
     final saved = await _openAndAct(tester, (t) async {
-      await t.enterText(_boxFor('Tier A visits'), '99');
+      await t.enterText(_boxFor('Category A visits'), '99');
       await t.pump();
     });
 
@@ -141,7 +141,7 @@ void main() {
     // Backspacing to retype leaves the field empty for a moment. Reading that
     // as 0 would silently zero a target the rep was about to fill in.
     final saved = await _openAndAct(tester, (t) async {
-      await t.enterText(_boxFor('Tier A visits'), '');
+      await t.enterText(_boxFor('Category A visits'), '');
       await t.pump();
     });
 
@@ -154,13 +154,13 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    final row = find.ancestor(of: find.text('Tier A visits'), matching: find.byType(QtyStepper)).first;
+    final row = find.ancestor(of: find.text('Category A visits'), matching: find.byType(QtyStepper)).first;
     await tester.tap(find.descendant(of: row, matching: find.byIcon(Icons.add)));
     await tester.pumpAndSettle();
 
     // The box has to reflect a change it did not originate, or the number on
     // screen and the number being saved disagree.
-    expect(tester.widget<TextField>(_boxFor('Tier A visits')).controller!.text, '5');
+    expect(tester.widget<TextField>(_boxFor('Category A visits')).controller!.text, '5');
   });
 
   testWidgets('Save stays disabled until something actually changes', (tester) async {
@@ -170,7 +170,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Re-entering the same number is not a change.
-    await tester.enterText(_boxFor('Tier A visits'), '4');
+    await tester.enterText(_boxFor('Category A visits'), '4');
     await tester.pumpAndSettle();
 
     // Asserted on PrButton, which is what the sheet actually builds — it

@@ -114,6 +114,7 @@ class _AviPreviewScreenState extends State<AviPreviewScreen>
     if (!mounted) return;
     await showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         showDragHandle: true,
         builder: (context) => SafeArea(
                 child: Padding(

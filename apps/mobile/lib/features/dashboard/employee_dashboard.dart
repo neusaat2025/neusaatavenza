@@ -1318,6 +1318,7 @@ class EmployeeCallsChart extends StatelessWidget {
     final ceiling = maxValue <= 1 ? 1 : ((maxValue + 1) ~/ 2) * 2;
     void details([CallBucket? bucket]) => showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         builder: (context) => SafeArea(
             child: SizedBox(

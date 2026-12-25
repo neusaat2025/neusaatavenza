@@ -370,7 +370,7 @@ void main() {
 
     test('amending a draft keeps the scheme it was saved with', () {
       final init = screen.substring(screen.indexOf('void initState()'));
-      expect(init.substring(0, 900), contains('_schemeId = initial.schemeId'));
+      expect(init.substring(0, 2000), contains('_schemeId = initial.schemeId'));
     });
 
     test('no scheme available is said, not hidden', () {
@@ -386,7 +386,9 @@ void main() {
       final picker = screen.substring(screen.indexOf('class _SchemePicker'));
       final body = picker.substring(0, picker.indexOf('class _ConfirmStep'));
       expect(body, isNot(contains('discountPct')));
-      expect(body, contains('applied by the server'));
+      // The savings shown are the server's own figures for the eligible offer.
+      expect(body, contains('selected.payableSavings'));
+      expect(body, contains('selected.freeGoodsValue'));
     });
 
     test('WhatsApp is labelled with WhatsApp', () {

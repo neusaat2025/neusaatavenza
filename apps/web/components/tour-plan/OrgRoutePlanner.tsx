@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { mergeRouteSelection } from "@/lib/tourPlanRouteSelection";
 import { useQuery } from "@tanstack/react-query";
-import { MapPinOff, Search, Signpost } from "lucide-react";
+import { MapPinOff, Signpost } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
+import { SearchInput } from "@/components/ui/SearchInput";
 import { Button } from "@/components/ui/Button";
 import {
   fetchTourPlanOrgRoutes,
@@ -154,10 +155,13 @@ export function OrgRoutePlanner({
       </Button>
       {reviewing && (
         <div className="space-y-2">
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--pr-text-muted)" }} />
-            <input className="pr-input w-full pl-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search selected Route clients…" />
-          </div>
+          <SearchInput
+            aria-label="Search selected Route clients"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onClear={() => setSearch("")}
+            placeholder="Search selected Route clients…"
+          />
           <div className="max-h-72 overflow-auto rounded-(--pr-radius-md) border" style={{ borderColor: "var(--pr-border)" }}>
             {reviewClients.map((client) => (
               <div key={`${client.type}:${client.id}`}><label className="flex cursor-pointer items-center gap-2 border-b px-3 py-2 last:border-b-0" style={{ borderColor: "var(--pr-border)" }}>

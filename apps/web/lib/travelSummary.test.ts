@@ -15,14 +15,28 @@ const base: TravelDiagnostics = {
 };
 
 describe("Live panel travel lines", () => {
-  it("names a signal gap with its time and the estimated road distance", () => {
+  // Since 1.3.7 a gap is classified, so the neutral name is "evidence
+  // interval" and each line says what kind it was.
+  const gap = { from: "2026-10-01T05:12:00Z", to: "2026-10-01T05:35:00Z", minutes: 23, estimatedKm: 1.4, source: "road" as const, path: [] };
+
+  it("names an estimated interval with its time and the estimated road distance", () => {
+    const summary = travelSummary({ ...base, estimatedDistanceKm: 1.4, gaps: [gap] });
+    expect(summary.estimatedLine).toBe("Includes 1.4 km estimated across 1 evidence interval");
+    expect(summary.gapLines[0]).toMatch(/^Estimated interval .+–.+ \(23 min\) · ~1\.4 km by road$/);
+  });
+
+  it("says when GPS capture stopped, and when the fixes were too weak to use", () => {
     const summary = travelSummary({
       ...base,
-      estimatedDistanceKm: 1.4,
-      gaps: [{ from: "2026-10-01T05:12:00Z", to: "2026-10-01T05:35:00Z", minutes: 23, estimatedKm: 1.4, source: "road", path: [] }],
+      estimatedDistanceKm: 2.8,
+      gaps: [
+        { ...gap, classification: "capture_interruption" },
+        { ...gap, classification: "weak_gps_interval", weakPointCount: 4 },
+      ],
     });
-    expect(summary.estimatedLine).toBe("Includes 1.4 km estimated across 1 signal gap");
-    expect(summary.gapLines[0]).toMatch(/^No signal .+–.+ \(23 min\) · ~1\.4 km by road$/);
+    expect(summary.estimatedLine).toBe("Includes 2.8 km estimated across 2 evidence intervals");
+    expect(summary.gapLines[0]).toMatch(/^GPS capture stopped .+–.+ \(23 min\)/);
+    expect(summary.gapLines[1]).toMatch(/^Weak GPS \(4 unusable points\) .+–.+ \(23 min\)/);
   });
 
   it("speaks plainly about skipped points and hides the normal ones", () => {

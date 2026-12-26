@@ -183,3 +183,36 @@ describe('travel assignment without module-wide approval permission',()=>{
   await expect(decideTravelClaim(actor('m'),'c',{...input,quoteHash:'c'.repeat(64)})).rejects.toThrow('Refresh and review the current HRMS quotation before continuing');
  });
 });
+
+describe('route fare claims need HRMS support',()=>{
+ const draft={method:'route'},capable={mode:'shadow',configuration:{capabilities:['travel-claim-shadow-v1','travel-claim-route-fare-v1']}};
+ const settings=(routeFareEnabled:boolean)=>mock.db.tenant.findUnique.mockResolvedValue({settings:{travelClaims:{enabled:true,routeFareEnabled,finalApproverId:'f',alternateId:'a'}}});
+ it('blocks submission when the setting is off or HRMS is older',async()=>{
+  mock.db.travelClaim.findFirst.mockResolvedValue({...base,state:'draft',revision:0,draft});
+  mock.db.hrmsPayrollConnection.findFirst.mockResolvedValue(capable);settings(false);
+  await expect(decideTravelClaim(actor('e'),'c',{...input,action:'submit'})).rejects.toThrow('not enabled');
+  settings(true);mock.db.hrmsPayrollConnection.findFirst.mockResolvedValue({mode:'shadow',configuration:{capabilities:['travel-claim-shadow-v1']}});
+  await expect(decideTravelClaim(actor('e'),'c',{...input,action:'submit'})).rejects.toThrow('Update HRMS');
+  mock.db.hrmsPayrollConnection.findFirst.mockResolvedValue(capable);
+  expect((await decideTravelClaim(actor('e'),'c',{...input,action:'submit'})).claim.state).toBe('manager_review');
+ });
+ it('lets a claim already in review finish after the setting is turned off',async()=>{
+  settings(false);mock.db.travelClaim.findFirst.mockResolvedValue({...base,state:'final_review',draft});
+  mock.db.hrmsPayrollConnection.findFirst.mockResolvedValue(capable);
+  mock.db.travelClaimEvent.findMany.mockResolvedValue([{actorId:'m',createdAt:new Date('2026-10-26T01:00:00Z'),detail:{completedStages:['manager']}}]);
+  expect((await decideTravelClaim(actor('f'),'c',input)).claim.state).toBe('approved');
+ });
+ it('does not finally approve against an HRMS without the capability',async()=>{
+  mock.db.travelClaim.findFirst.mockResolvedValue({...base,state:'final_review',draft});
+  await expect(decideTravelClaim(actor('f'),'c',input)).rejects.toThrow('route fare capability');expect(mock.db.payrollOutbox.create).not.toHaveBeenCalled();
+ });
+ it('a built-in payroll claim needs only the company setting, never HRMS',async()=>{
+  mock.db.travelClaim.findFirst.mockResolvedValue({...base,connectionId:null,state:'draft',revision:0,draft});
+  mock.builtinEvidence.mockResolvedValue(evidence);mock.builtinQuote.mockResolvedValue({...quote,provider:'builtin'});
+  settings(false);
+  await expect(decideTravelClaim(actor('e'),'c',{...input,action:'submit'})).rejects.toThrow('not enabled');
+  settings(true);mock.db.hrmsPayrollConnection.findFirst.mockClear();
+  expect((await decideTravelClaim(actor('e'),'c',{...input,action:'submit'})).claim.state).toBe('manager_review');
+  expect(mock.db.hrmsPayrollConnection.findFirst).not.toHaveBeenCalled();
+ });
+});

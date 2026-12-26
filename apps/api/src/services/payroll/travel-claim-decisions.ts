@@ -10,6 +10,7 @@ import { transitionClaim, finalReviewer, type ClaimWorkflow, type ClaimAction } 
 import { sourceHash } from './source-contract.js';
 import { recordPayrollNotification } from './notifications.js';
 import { approvedTravelClaim } from './travel-claim-contract.js';
+import {requireRouteFareSubmission,ROUTE_FARE_CAPABILITY} from './route-fares.js';
 import {supersedeOlderRevisions} from './workday-outbox.js';
 import { amountsByMapping, builtinClaimEvidence, builtinQuote } from './travel-claim-builtin.js';
 import { allocatePaySource, paymentStatusFor } from '../hr/payroll/expense-payroll.service.js';
@@ -38,8 +39,10 @@ export async function readTravelClaim(actor:AuthContext,id:string) {
   return {...claim,days:await travelClaimCalendar(claim),deliveries:await travelClaimDeliveries(claim),payment:claim.connectionId===null?(await paymentStatusFor(actor.tenantId,'travel_claim',[claim.id])).get(claim.id)??null:null};
 }
 
+const paidByRoute=(claim:{draft?:unknown})=>(claim.draft as {method?:string}|null|undefined)?.method==='route';
 export async function quoteEmployeeClaim(actor:AuthContext,id:string) {
   const claim=await readTravelClaim(actor,id);
+  if(paidByRoute(claim)&&['draft','returned','rejected','withdrawn'].includes(claim.state))await requireRouteFareSubmission(prisma,claim);
   // The built-in payroll prices it here; otherwise HRMS does.
   const {evidence,quote}=claim.connectionId===null
     ? await (async()=>{const evidence=await builtinClaimEvidence(prisma,claim);return {evidence,quote:await builtinQuote(prisma,actor.tenantId,evidence)};})()
@@ -99,6 +102,7 @@ export async function decideTravelClaim(actor:AuthContext,id:string,input:Decisi
     let workflow=claim as ClaimWorkflow;
     if(input.action==='submit'){
       workflow={...workflow,...await routeForSubmission(tx,workflow)};
+      if(paidByRoute(claim))await requireRouteFareSubmission(tx,claim);
       if(workflow.additionalApproverId&&claim.connectionId!==null){
         const connection=await tx.hrmsPayrollConnection.findFirst({where:{id:claim.connectionId,tenantId:actor.tenantId}});
         if(!(connection?.configuration as any)?.capabilities?.includes('travel-claim-additional-approval-v1'))throw fail('Update HRMS and synchronize configuration before submitting claims with an additional reviewer');
@@ -134,6 +138,7 @@ export async function decideTravelClaim(actor:AuthContext,id:string,input:Decisi
       const required=pricing!.quote.mode==='live'?'travel-claim-live-v1':'travel-claim-shadow-v1';
       if(!connection||!['shadow','live'].includes(connection.mode)||!Array.isArray(capabilities)||!capabilities.includes(required))throw fail('Refresh the HRMS configuration before final approval');
       if(workflow.additionalApproverId&&!capabilities.includes('travel-claim-additional-approval-v1'))throw fail('Refresh HRMS additional approval capability before final approval');
+      if(paidByRoute(claim)&&!capabilities.includes(ROUTE_FARE_CAPABILITY))throw fail('Refresh the HRMS route fare capability before final approval');
       const revision=await tx.travelClaimRevision.findUniqueOrThrow({where:{tenantId_claimId_revision:{tenantId:actor.tenantId,claimId:id,revision:claim.revision}}});
       const submitted=revision.snapshot as any,approvedAt=new Date().toISOString();
       const previous=await tx.travelClaimEvent.findMany({where:{tenantId:actor.tenantId,claimId:id,action:'approve',detail:{path:['revision'],equals:claim.revision}},orderBy:{createdAt:'asc'}});

@@ -7,12 +7,17 @@ const amount = z.string().regex(/^(0|[1-9]\d{0,9})\.\d{2}$/);
 const mileage = z.object({id:identity,date:dateOnly,kind:z.literal('mileage'),metres:z.number().finite().nonnegative().max(10_000_000),evidenceHash:digest}).strict();
 const additional = z.object({id:identity,date:dateOnly,kind:z.literal('additional_mileage'),metres:z.number().int().positive().max(2_000_000),comment:z.string().trim().min(10).max(2000)}).strict();
 const expense = z.object({id:identity,date:dateOnly,kind:z.literal('expense'),category:z.enum(['meals','lodging','samples','entertainment','misc']),amount,comment:z.string().trim().min(10).max(2000)}).strict();
+/** A fixed amount for the day's single best Route. It replaces that day's kilometres and uses the same payroll component. */
+const routeFare = z.object({id:identity,date:dateOnly,kind:z.literal('route_fare'),amount,routeId:identity,routeName:z.string().trim().min(1).max(200),fareId:identity,calls:z.number().int().positive().max(1000),evidenceHash:digest}).strict();
 export const claimQuoteRequest = z.object({protocolVersion:z.literal(1),employeeId:z.string().uuid(),periodId:identity,
-  lines:z.array(z.discriminatedUnion('kind',[mileage,additional,expense])).max(362),
+  lines:z.array(z.discriminatedUnion('kind',[mileage,additional,expense,routeFare])).max(362),
 }).strict().superRefine((v,ctx)=>{
   if(new Set(v.lines.map(l=>l.id)).size!==v.lines.length)ctx.addIssue({code:'custom',message:'Duplicate claim line'});
-  const dates=v.lines.filter(l=>l.kind==='mileage').map(l=>l.date);
+  const dates=v.lines.filter(l=>l.kind==='mileage'||l.kind==='route_fare').map(l=>l.date);
   if(new Set(dates).size!==dates.length)ctx.addIssue({code:'custom',message:'Mileage must be aggregated by day'});
+  const fareDates=new Set(v.lines.filter(l=>l.kind==='route_fare').map(l=>l.date));
+  if(v.lines.some(l=>l.kind==='additional_mileage'&&fareDates.has(l.date)))ctx.addIssue({code:'custom',message:'A route fare day cannot also claim kilometres'});
+  if(v.lines.some(l=>l.kind==='route_fare'&&Number(l.amount)<=0))ctx.addIssue({code:'custom',message:'Route fare must be positive'});
   if(v.lines.some(l=>l.kind==='expense'&&Number(l.amount)<=0))ctx.addIssue({code:'custom',message:'Expense must be positive'});
 });
 export const claimQuoteResponse = z.object({protocolVersion:z.literal(1),connectionId:z.string().uuid(),employeeId:z.string().uuid(),periodId:identity,

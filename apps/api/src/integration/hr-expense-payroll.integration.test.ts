@@ -37,7 +37,10 @@ describe.skipIf(!url)("Expenses in payroll (real database)", async () => {
   const { paymentStatusFor, loadExpensePayState } = await import("../services/hr/payroll/expense-payroll.service.js");
   const { tenantToday } = await import("../services/hr/leave.service.js");
   const { employeeClaimPeriods, createTravelClaim, saveTravelClaim, travelClaimAvailability } = await import("../services/payroll/travel-claims.js");
-  const { quoteEmployeeClaim, decideTravelClaim } = await import("../services/payroll/travel-claim-decisions.js");
+  const { quoteEmployeeClaim, decideTravelClaim, startTravelClaimCorrection } = await import("../services/payroll/travel-claim-decisions.js");
+  const { saveTravelClaimSettings } = await import("../services/payroll/travel-claim-settings.js");
+  const { saveRouteFare, listRouteFares } = await import("../services/payroll/route-fares.js");
+  const { builtinRouteDays } = await import("../services/payroll/travel-claim-builtin.js");
   const { randomUUID } = await import("node:crypto");
 
   const app = Fastify();
@@ -232,8 +235,8 @@ describe.skipIf(!url)("Expenses in payroll (real database)", async () => {
     const flag = process.env.TRAVEL_CLAIMS_ENABLED;
     process.env.TRAVEL_CLAIMS_ENABLED = "false";
     try {
-      expect(await travelClaimAvailability(s.t)).toEqual({ enabled: true });
-      expect(await travelClaimAvailability(s.other)).toEqual({ enabled: false });
+      expect(await travelClaimAvailability(s.t)).toEqual({ enabled: true, routeFareEnabled: false });
+      expect(await travelClaimAvailability(s.other)).toEqual({ enabled: false, routeFareEnabled: false });
     } finally { if (flag === undefined) delete process.env.TRAVEL_CLAIMS_ENABLED; else process.env.TRAVEL_CLAIMS_ENABLED = flag; }
     const grade = await prisma.hrGrade.create({ data: { tenantId: s.t, name: "Field", level: 1 } });
     await prisma.employeeProfile.update({ where: { userId: ids.emp! }, data: { gradeId: grade.id } });
@@ -287,5 +290,54 @@ describe.skipIf(!url)("Expenses in payroll (real database)", async () => {
     expect(paid).toHaveLength(3);
     const status = await paymentStatusFor(s.t, "travel_claim", [claim.id]);
     expect(status.get(claim.id)).toMatchObject({ state: "in_payroll", amount: 1020, month: NEXT.month });
+  });
+
+  it("corrects that claim to route fares: the fare replaces km, the allowance stays, and no HRMS is needed", async () => {
+    expect(await prisma.hrmsPayrollConnection.count({ where: { tenantId: s.t } })).toBe(0);
+    const admin = actor("admin"), emp = actor("emp", "employee");
+    const { version } = (await prisma.tenant.findUniqueOrThrow({ where: { id: s.t } })).settings!["travelClaims" as never] as { version: number };
+    await saveTravelClaimSettings(admin, { enabled: true, routeFareEnabled: true, version, finalApproverId: ids.owner, reason: "Pay fixed route fares" });
+    expect(await travelClaimAvailability(s.t)).toEqual({ enabled: true, routeFareEnabled: true });
+    const unit = (tenantId: string, name: string, type: "hq" | "zone" | "area", parentId?: string) => prisma.orgUnit.create({ data: { tenantId, name, type, parentId } });
+    const hq = await unit(s.t, "Chennai", "hq"), route = await unit(s.t, "Chengalpattu", "zone", hq.id), area = await unit(s.t, "Selaiyur", "area", route.id);
+    const foreign = await unit(s.other, "Elsewhere", "zone");
+    const month = `${MONTH.year}-${String(MONTH.month).padStart(2, "0")}`, day1 = `${month}-01`;
+    const fare = (routeId: string, amount: string, who = admin) => saveRouteFare(who, { routeId, amount, effectiveFrom: day1, reason: "Agreed route fare" });
+    await fare(route.id, "400.00");
+    await expect(fare(foreign.id, "10.00")).rejects.toThrow("active Route");
+    await expect(fare(route.id, "10.00", emp)).rejects.toThrow("administrator");
+    const theirs = await listRouteFares({ sub: ids.outsider!, tenantId: s.other, role: "admin" } as never);
+    expect(JSON.stringify(theirs)).not.toContain(route.id);
+
+    const doctor = await prisma.doctor.create({ data: { tenantId: s.t, name: "Dr Area", orgUnitId: area.id } as never });
+    await prisma.verifiedWorkday.create({ data: { tenantId: s.t, repId: ids.emp!, sessionId: `s-${day1}-${stamp}`, workDate: new Date(`${day1}T00:00:00Z`), revision: 2, evidenceHash: `h2-${day1}-${stamp}`, recordedMetres: 12_500, verifiedMetres: 12_500, actualMinutes: 480, attendanceStatus: "eligible",
+      calculation: { visitEvidence: { qualified: [{ visitId: "v1", clientType: "doctor", clientId: doctor.id, capturedAt: day1, clearedBy: null }], excluded: [] } } } });
+
+    const claim = await prisma.travelClaim.findFirstOrThrow({ where: { tenantId: s.t, employeeId: ids.emp! } });
+    const reopened = await startTravelClaimCorrection(emp, claim.id, { expectedVersion: claim.version, mutationId: randomUUID(), reason: "Paid by route fare instead" });
+    await saveTravelClaim(emp, claim.id, { expectedVersion: reopened.claim.version, mutationId: randomUUID(), draft: { ...(claim.draft as object), method: "route" } });
+    const priced = await quoteEmployeeClaim(emp, claim.id);
+    expect(priced.quote.blockers).toEqual([]);
+    expect(priced.quote.lines.map((l: { id: string; mapping?: string; amount: string }) => [l.id.split(":")[0], l.mapping, l.amount])).toEqual([
+      ["route", "mileage", "400.00"], ["day", "mileage", "26.25"], [expect.any(String), "expense:meals", "450.00"], ["da", "daily_allowance", "250.00"], ["da", "daily_allowance", "250.00"],
+    ]);
+
+    const step = async (who: string, role: string, action: string) => {
+      const q = await quoteEmployeeClaim(actor(who, role), claim.id);
+      return decideTravelClaim(actor(who, role), claim.id, { expectedVersion: q.version, mutationId: randomUUID(), action: action as never, quoteHash: q.quote.quoteHash });
+    };
+    await step("emp", "employee", "submit");
+    // Edits made while the claim is in review change neither the price nor the evidence.
+    await fare(route.id, "900.00");
+    await prisma.doctor.update({ where: { id: doctor.id }, data: { orgUnitId: null } });
+    await step("admin", "admin", "approve");
+    const review = await prisma.travelClaim.findUniqueOrThrow({ where: { id: claim.id } });
+    expect((await builtinRouteDays(prisma, review)).find((d) => d.date === day1)!.fare).toMatchObject({ amount: "400.00", routeName: "Chengalpattu" });
+    expect((await step("owner", "super_admin", "approve")).claim.state).toBe("approved");
+
+    const due: Record<string, number> = {};
+    for (const l of await lines(claim.id)) if (l.state !== "void") due[l.mapping] = (due[l.mapping] ?? 0) + Number(l.amount);
+    expect(due).toEqual({ mileage: 426.25, daily_allowance: 500, "expense:meals": 450 });
+    expect(await prisma.payrollOutbox.count({ where: { tenantId: s.t } })).toBe(0);
   });
 });

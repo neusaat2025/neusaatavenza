@@ -5,6 +5,9 @@ import {requireTravelClaims,employeeClaimPeriods,createTravelClaim,saveTravelCla
 import {claimVisibility,readTravelClaim,quoteEmployeeClaim,decideTravelClaim,startTravelClaimCorrection,reassignTravelClaim} from '../services/payroll/travel-claim-decisions.js';
 import {requireTravelClaimOrganization,travelClaimAvailability} from '../services/payroll/travel-claims.js';
 import {getTravelClaimSettings,saveTravelClaimSettings,listTravelClaimApprovers} from '../services/payroll/travel-claim-settings.js';
+import {listRouteFares,saveRouteFare} from '../services/payroll/route-fares.js';
+import {previewRouteDays} from '../services/payroll/travel-claim-quote.js';
+import {builtinRouteDays} from '../services/payroll/travel-claim-builtin.js';
 import {permissionForUser,accessAtLeast} from './rbac.js';
 import {claimReportFilter,claimReportWhere,exportTravelClaims} from '../services/payroll/travel-claim-report.js';
 export const travelClaimRoutes:FastifyPluginAsync=async app=>{
@@ -12,6 +15,8 @@ export const travelClaimRoutes:FastifyPluginAsync=async app=>{
  app.get('/settings',{preHandler:app.requirePermission('integrations','full')},req=>getTravelClaimSettings(req.user));
  app.get('/settings/approvers',{preHandler:app.requirePermission('integrations','full')},req=>listTravelClaimApprovers(req.user,z.object({search:z.string().max(100).default('')}).parse(req.query).search));
  app.put('/settings',{preHandler:app.requirePermission('integrations','full')},req=>saveTravelClaimSettings(req.user,req.body));
+ app.get('/route-fares',{preHandler:app.requirePermission('integrations','full')},req=>listRouteFares(req.user,z.object({headquarterId:z.string().min(1).max(100).optional()}).parse(req.query).headquarterId));
+ app.post('/route-fares',{preHandler:app.requirePermission('integrations','full')},req=>saveRouteFare(req.user,req.body));
  app.get('/periods',{preHandler:app.requirePermission('expenses','read')},req=>employeeClaimPeriods(req.user));
  app.get('/team',{preHandler:app.authenticate},async req=>{
   await requireTravelClaimOrganization(req.user);
@@ -34,6 +39,10 @@ export const travelClaimRoutes:FastifyPluginAsync=async app=>{
  });
  app.get('/:id',{preHandler:app.requirePermission('expenses','read')},req=>employeeTravelClaim(req.user,z.object({id:z.string().min(1)}).parse(req.params).id));
  app.get('/:id/review',{preHandler:app.authenticate},req=>readTravelClaim(req.user,z.object({id:z.string().min(1)}).parse(req.params).id));
+ app.get('/:id/route-days',{preHandler:app.authenticate},async req=>{
+  const claim=await readTravelClaim(req.user,z.object({id:z.string().min(1)}).parse(req.params).id);
+  return {version:claim.version,routeDays:claim.connectionId===null?await builtinRouteDays(prisma,claim):await previewRouteDays(prisma,{...claim,connectionId:claim.connectionId})};
+ });
  app.post('/:id/quote',{preHandler:app.authenticate},async req=>{
   return quoteEmployeeClaim(req.user,z.object({id:z.string().min(1)}).parse(req.params).id);
  });

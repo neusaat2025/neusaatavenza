@@ -46,3 +46,23 @@ describe('durable draft edits',()=>{
  it('cannot edit a finally approved claim',async()=>{db.travelClaim.findFirst.mockResolvedValue({version:1,state:'approved',periodSnapshot:p});await expect(saveTravelClaim(actor,'c',input)).rejects.toThrow('correction');expect(db.travelClaim.update).not.toHaveBeenCalled();});
  it('does not access claim tables when disabled',async()=>{vi.stubEnv('TRAVEL_CLAIMS_ENABLED','false');await expect(saveTravelClaim(actor,'c',input)).rejects.toThrow('not enabled');expect(db.$transaction).not.toHaveBeenCalled();});
 });
+
+describe('choosing how a claim is paid',()=>{
+ const saved=()=>db.travelClaim.update.mock.calls[0]![0].data.draft;
+ const method=(value:unknown)=>({...input,draft:{note:'Saved draft',method:value}});
+ const enable=(routeFareEnabled:boolean)=>db.tenant.findUnique.mockResolvedValue({settings:{travelClaims:{enabled:true,routeFareEnabled}}});
+ it('does not add a method to an existing claim',async()=>{await saveTravelClaim(actor,'c',input);expect(saved()).not.toHaveProperty('method');});
+ it('refuses route fares until the organization enables them',async()=>{
+  await expect(saveTravelClaim(actor,'c',method('route'))).rejects.toThrow('not enabled');expect(db.travelClaim.update).not.toHaveBeenCalled();
+  enable(true);await saveTravelClaim(actor,'c',method('route'));expect(saved().method).toBe('route');
+ });
+ it('keeps the chosen method when an older app omits it',async()=>{
+  db.travelClaim.findFirst.mockResolvedValue({id:'c',version:1,state:'draft',periodSnapshot:p,draft:{method:'route'}});
+  await saveTravelClaim(actor,'c',input);expect(saved().method).toBe('route');
+ });
+ it('can always switch back to kilometres',async()=>{
+  db.travelClaim.findFirst.mockResolvedValue({id:'c',version:1,state:'draft',periodSnapshot:p,draft:{method:'route'}});
+  await saveTravelClaim(actor,'c',method('km'));expect(saved().method).toBe('km');
+ });
+ it('rejects an unknown method',async()=>{await expect(saveTravelClaim(actor,'c',method('bus'))).rejects.toThrow();});
+});

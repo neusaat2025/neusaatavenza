@@ -449,6 +449,7 @@ model Tenant {
   coveragePlans           CoveragePlan[]
   doctorCallCadences      DoctorCallCadence[]
   orgUnits                OrgUnit[]
+  routeFares              RouteFare[]
   incentiveSchemes        IncentiveScheme[]
   incentivePayouts        IncentivePayout[]
   detailingAssets         DetailingAsset[]
@@ -1503,6 +1504,7 @@ model OrgUnit {
   chemistPlacements  Chemist[]  @relation("ChemistOrgPlacement")
   stockistPlacements Stockist[] @relation("StockistOrgPlacement")
   farmPlacements     Farm[]     @relation("FarmOrgPlacement")
+  routeFares         RouteFare[]
 
   @@index([tenantId])
   @@index([tenantId, parentId])
@@ -4768,6 +4770,27 @@ model ProductSalesTarget {
   @@unique([tenantId, ownerType, ownerId, productId, periodType, periodKey])
   @@index([tenantId, periodType, periodKey])
   @@index([productId])
+}
+
+/// A dated fixed travel amount for one Route (an OrgUnit of type "zone").
+/// Rows are never edited: a change adds a new dated row, a same-date correction
+/// voids the old row, and an amount of 0 ends the fare. A partial unique index in
+/// the migration allows one active row per Route and start date.
+model RouteFare {
+  id            String    @id @default(cuid())
+  tenantId      String
+  orgUnitId     String
+  amount        Decimal   @db.Decimal(10, 2)
+  effectiveFrom DateTime  @db.Date
+  reason        String
+  createdById   String
+  createdAt     DateTime  @default(now())
+  voidedAt      DateTime?
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// NoAction, not Cascade: pay history must stop a Route from being deleted.
+  orgUnit       OrgUnit   @relation(fields: [orgUnitId], references: [id], onDelete: NoAction)
+
+  @@index([tenantId, orgUnitId, effectiveFrom])
 }
 
 /// One logical claim per employee and immutable HRMS payroll period.

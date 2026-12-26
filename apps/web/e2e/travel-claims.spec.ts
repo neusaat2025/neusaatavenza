@@ -17,6 +17,7 @@ async function mockClaims(page:Page,context:BrowserContext,baseURL:string,review
    body={permissions:{dashboard:'read',expenses:'full',...(reviewer?{travel_claim_approvals:additional?'none':'full'}:{})},workspace:'standard'};
   }
   else if(path==='/travel-claims/availability')body={enabled:true};
+  else if(path==='/travel-claims/route-fares')body={today:'2026-10-01',clientsWithoutRoute:null,headquarters:[],routes:[]};
   else if(path==='/travel-claims/periods')body={periods:[period]};
   else if(path==='/travel-claims'||path==='/travel-claims/team')body={claims:[claim],total:1};
   else if(path==='/travel-claims/claim1/quote')body={version:claim.version,days,quote:{mode:'shadow',quoteHash:'quoted-hash',totalAmount:'50.00',submissionEnabled:true,blockers:[],lines:[{id:'line',date:period.start,amount:'50.00',ratePerKm:'5.00',componentName:'Travel reimbursement'}]}};
@@ -104,4 +105,60 @@ test('settings save a named optional reviewer and alternate',async({page,context
  await page.screenshot({path:testInfo.outputPath('additional-review-settings.png'),fullPage:true});
  await page.setViewportSize({width:390,height:844});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});
+
+const routeDay=(date:string,over:object={})=>({date,status:'recorded',verifiedMetres:38200,workType:'field',paidBy:'route',reason:null,fare:{fareId:'f',routeId:'c',routeName:'Chengalpattu',amount:'400.00',calls:2},
+ routes:[{routeId:'c',name:'Chengalpattu',calls:2,amount:'400.00',fareId:'f'},{routeId:'t',name:'Tambaram',calls:4,amount:'250.00',fareId:'g'}],calls:{total:6,planned:5,additional:1},clientsWithoutRoute:[],excludedCalls:[],plannedRoutesWithoutCalls:[],otherTravelExpenses:[],evidenceHash:'h',...over});
+
+test('employee switches a claim to route fares and sees each day before saving',async({page,context,baseURL},testInfo)=>{
+ const writes=await mockClaims(page,context,baseURL!);
+ await page.route('**/api/v1/travel-claims/availability',route=>route.fulfill({json:{enabled:true,routeFareEnabled:true}}));
+ await page.route('**/api/v1/travel-claims/claim1/route-days',route=>route.fulfill({json:{version:1,routeDays:[
+  routeDay('2026-09-26',{otherTravelExpenses:[{category:'travel_fares',amount:'90.00'}],plannedRoutesWithoutCalls:['Guindy']}),
+  routeDay('2026-09-27',{paidBy:'km',reason:'client_without_route',fare:null,routes:[],calls:{total:1,planned:null,additional:null},clientsWithoutRoute:['Dr Nine']})]}}));
+ await page.goto('/expenses/travel?claim=claim1');
+ await expect(page.getByRole('radio',{name:/Travelled kilometres/})).toBeChecked();
+ await page.getByRole('radio',{name:/Route fare/}).check();
+ const paid=page.getByRole('row',{name:/2026-09-26/});
+ await expect(paid).toContainText('Tambaram');await expect(paid).toContainText('5 planned, 1 additional');await expect(paid).toContainText('Route fare');
+ await expect(paid).toContainText('Check for a double claim');await expect(paid).toContainText('Planned but no verified call: Guindy');
+ const fallback=page.getByRole('row',{name:/2026-09-27/});
+ await expect(fallback).toContainText('Clients have no Route');await expect(fallback).toContainText('Dr Nine');
+ await page.getByRole('button',{name:'Save draft',exact:true}).click();
+ await expect.poll(()=>writes.length).toBe(1);
+ expect(writes[0].draft.method).toBe('route');
+ await page.screenshot({path:testInfo.outputPath('route-days.png'),fullPage:true});
+ await page.setViewportSize({width:390,height:844});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});
+
+test('the method choice stays hidden until the organization enables route fares',async({page,context,baseURL})=>{
+ await mockClaims(page,context,baseURL!);
+ await page.goto('/expenses/travel?claim=claim1');
+ await expect(page.getByLabel('Claim notes')).toBeVisible();
+ await expect(page.getByRole('radio',{name:/Route fare/})).toHaveCount(0);
+});
+
+test('an administrator sets a dated fare for one Route',async({page,context,baseURL},testInfo)=>{
+ await mockClaims(page,context,baseURL!,true);
+ let saved:any;
+ await page.route('**/api/v1/travel-claims/settings**',route=>route.fulfill({json:route.request().url().includes('approvers')?{users:[]}:{serverEnabled:true,settings:{enabled:true,generalExpensesEnabled:false,routeFareEnabled:true,version:1,finalApproverId:null,alternateId:null,additionalApproverId:null,additionalAlternateId:null}}}));
+ await page.route('**/api/v1/travel-claims/route-fares**',route=>{
+  if(route.request().method()==='POST'){saved=route.request().postDataJSON();return route.fulfill({json:{fare:{}}});}
+  const chosen=route.request().url().includes('headquarterId');
+  return route.fulfill({json:{today:'2026-12-26',clientsWithoutRoute:chosen?3:null,headquarters:[{id:'hq',name:'Chennai',routes:2,routesWithoutFare:1}],
+   routes:chosen?[{id:'t',name:'Tambaram',current:{amount:'250.00',effectiveFrom:'2026-01-01'},upcoming:[{amount:'300.00',effectiveFrom:'2027-01-01'}],history:[]},{id:'g',name:'Guindy',current:null,upcoming:[],history:[]}]:[]}});
+ });
+ await page.goto('/expenses/travel/settings');
+ await expect(page.getByLabel('Let employees choose route fares instead of kilometres')).toBeChecked();
+ await page.getByLabel('Headquarter').selectOption('hq');
+ await expect(page.getByText('3 clients in this Headquarter have no Route.',{exact:false})).toBeVisible();
+ await expect(page.getByText('No fare: days are paid by kilometres')).toBeVisible();
+ await page.getByRole('button',{name:'Set fare for Guindy'}).click();
+ await page.getByLabel('Amount per day (INR)').fill('180.5');
+ await expect(page.getByRole('button',{name:'Save fare'})).toBeDisabled();
+ await page.getByLabel('Reason for this fare').fill('Agreed fare for the new route');
+ await page.getByRole('button',{name:'Save fare'}).click();
+ await expect.poll(()=>saved).toEqual({routeId:'g',amount:'180.50',effectiveFrom:'2026-12-26',reason:'Agreed fare for the new route'});
+ await page.screenshot({path:testInfo.outputPath('route-fares.png'),fullPage:true});
 });

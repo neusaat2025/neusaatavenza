@@ -547,7 +547,7 @@ export const orgRoutes: FastifyPluginAsync = async (app) => {
       where: { id, tenantId },
       include: { _count: { select: {
         children: true, members: true, territories: true,
-        doctorPlacements: true, chemistPlacements: true, stockistPlacements: true, farmPlacements: true,
+        doctorPlacements: true, chemistPlacements: true, stockistPlacements: true, farmPlacements: true, routeFares: true,
       } } },
     });
     if (!existing) return reply.code(404).send({ error: "Not found" });
@@ -576,6 +576,12 @@ export const orgRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(409).send({
         error: "not_empty",
         message: `This unit still holds ${holds.join(", ")}. Reassign them first.`,
+      });
+    }
+    if (existing._count.routeFares > 0) {
+      return reply.code(409).send({
+        error: "route_has_fares",
+        message: "This Route has recorded travel fares that past claims depend on. Set its fare to 0 instead of deleting it.",
       });
     }
     await prisma.orgUnit.delete({ where: { id } });

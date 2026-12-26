@@ -17,9 +17,10 @@ const fail=(message:string,statusCode=409)=>Object.assign(new Error(message),{st
 /** What the web and mobile apps ask before showing travel claims: the company's setting, plus either
  * the server-wide flag (claims priced by an external HRMS) or the built-in payroll. */
 export async function travelClaimAvailability(tenantId:string) {
- if(process.env.TRAVEL_CLAIMS_ENABLED!=='true'&&!await builtInPayActive(prisma,tenantId))return {enabled:false};
+ if(process.env.TRAVEL_CLAIMS_ENABLED!=='true'&&!await builtInPayActive(prisma,tenantId))return {enabled:false,routeFareEnabled:false};
  const tenant=await prisma.tenant.findUnique({where:{id:tenantId},select:{settings:true}});
- return {enabled:(tenant?.settings as any)?.travelClaims?.enabled===true};
+ const settings=(tenant?.settings as any)?.travelClaims;
+ return {enabled:settings?.enabled===true,routeFareEnabled:settings?.enabled===true&&settings?.routeFareEnabled===true};
 }
 export async function requireTravelClaimOrganization(actor:AuthContext) {
  const builtin=await builtInPayActive(prisma,actor.tenantId);
@@ -110,8 +111,15 @@ export async function saveTravelClaim(actor:AuthContext,id:string,input:{expecte
   if(receipt){if(receipt.requestHash!==hash)throw fail('Mutation identity was reused for a different edit');return {claim,replayed:true};}
   if(claim.version!==input.expectedVersion)throw fail('Claim changed; refresh before saving');
   if(!['draft','returned','rejected','withdrawn'].includes(claim.state))throw fail('Withdraw or request a correction before editing this claim');
-  const updated=await tx.travelClaim.update({where:{id},data:{draft:json(draft),version:{increment:1}}});
-  await tx.travelClaimEvent.create({data:{tenantId:actor.tenantId,claimId:id,mutationId:input.mutationId,requestHash:hash,actorId:actor.sub,action:'saved',version:updated.version,detail:json({previousVersion:claim.version,before:claim.draft,after:draft})}});
+  // An older app may omit the method; that must not silently change how the claim is paid.
+  const savedMethod=(claim.draft as {method?:'km'|'route'}|null)?.method,method=draft.method??savedMethod;
+  if(method==='route'&&savedMethod!=='route'){
+   const tenant=await tx.tenant.findUnique({where:{id:actor.tenantId},select:{settings:true}});
+   if((tenant?.settings as any)?.travelClaims?.routeFareEnabled!==true)throw fail('Route fares are not enabled for this organization');
+  }
+  const stored=method?{...draft,method}:draft;
+  const updated=await tx.travelClaim.update({where:{id},data:{draft:json(stored),version:{increment:1}}});
+  await tx.travelClaimEvent.create({data:{tenantId:actor.tenantId,claimId:id,mutationId:input.mutationId,requestHash:hash,actorId:actor.sub,action:'saved',version:updated.version,detail:json({previousVersion:claim.version,before:claim.draft,after:stored})}});
   return {claim:updated,replayed:false};
  });
 }

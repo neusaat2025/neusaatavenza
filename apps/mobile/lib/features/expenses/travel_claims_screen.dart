@@ -7,6 +7,7 @@ import '../../core/api/travel_claims_api.dart';
 import '../../core/rbac/permissions.dart';
 import '../auth/auth_notifier.dart';
 import 'expense_claim_sheet.dart';
+import 'route_days_list.dart';
 
 typedef ClaimMap = Map<String, dynamic>;
 List<ClaimMap> _rows(dynamic value) => (value as List? ?? [])
@@ -24,7 +25,7 @@ class TravelClaimsScreen extends ConsumerStatefulWidget {
 }
 
 class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
-  List<ClaimMap> _claims = [], _periods = [], _days = [];
+  List<ClaimMap> _claims = [], _periods = [], _days = [], _routeDays = [];
   ClaimMap? _claim, _pricing;
 
   /// How an approved built-in claim is paid (payslip month, date, or held).
@@ -99,6 +100,56 @@ class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
       ['draft', 'returned', 'rejected', 'withdrawn'].contains(_claim?['state']);
   bool get _pending =>
       ['manager_review', 'additional_review', 'final_review'].contains(_claim?['state']);
+  bool get _byRoute => _draft['method'] == 'route';
+  Future<void> _fetchRouteDays() async {
+    if (_claim!['state'] == 'approved') {
+      final revisions = _rows(_claim!['revisions']);
+      _routeDays = revisions.isEmpty
+          ? [] : _rows(revisions.first['snapshot']?['routeDays']);
+      return;
+    }
+    final result = await ref
+        .read(apiClientProvider)
+        .get('/travel-claims/$_claimId/route-days');
+    if (mounted) _routeDays = _rows(result.data['routeDays']);
+  }
+
+  void _chooseMethod(String method) {
+    _draft['method'] = method;
+    _changed();
+    if (_byRoute) _run(_fetchRouteDays);
+  }
+
+  Widget _methodChoice(bool enabled) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('How should this claim be paid?',
+              style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          SegmentedButton<String>(
+            segments: [
+              const ButtonSegment(value: 'km', label: Text('Travelled km')),
+              ButtonSegment(
+                  value: 'route',
+                  label: const Text('Route fare'),
+                  enabled: enabled),
+            ],
+            selected: {_byRoute ? 'route' : 'km'},
+            onSelectionChanged: !_editable || _busy
+                ? null
+                : (value) => _chooseMethod(value.first),
+          ),
+          const SizedBox(height: 8),
+          Text(_byRoute
+              ? 'A fixed amount for the Route you worked each day. Days without a fare are paid by kilometres. This applies to the whole claim.'
+              : 'Verified kilometres for each day at your kilometre rate. This applies to the whole claim.'),
+          if (_editable && _byRoute && !enabled)
+            Text('Route fares are switched off. Choose travelled km to submit this claim.',
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          const SizedBox(height: 16),
+        ],
+      );
+
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
     setState(() {
@@ -137,6 +188,8 @@ class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
           reviewAccess ? _rows(_claim!['days']) : _rows(result.data['days']);
       _dirty = false;
       _pricing = null;
+      _routeDays = [];
+      if (_byRoute) await _fetchRouteDays();
     } else {
       if (widget.newClaim) {
         final periods = await api.get('/travel-claims/periods');
@@ -201,6 +254,7 @@ class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
         if (!mounted) return;
         _pricing = Map<String, dynamic>.from(result.data);
         _days = _rows(result.data['days']);
+        if (_byRoute) _routeDays = _rows(result.data['routeDays']);
       });
   Future<void> _decide(String action) => _run(() async {
         await ref
@@ -346,6 +400,7 @@ class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final routeFares = _editable && ref.watch(routeFaresEnabledProvider).valueOrNull == true;
     final quote = _pricing?['quote'] as Map?;
     final blockers = _rows(quote?['blockers']);
     final ready = quote?['submissionEnabled'] == true &&
@@ -547,10 +602,13 @@ class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
                             _draft['note'] = v;
                             _changed();
                           }),
+                      if (routeFares || _byRoute) _methodChoice(routeFares),
                       Text('Additional kilometres',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 8),
                       const Text('Optional. Add only kilometres missing from the recorded travel. Fields marked * are required when adding an entry.'),
+                      if (_byRoute)
+                        const Text('Kilometres cannot be added on a day paid by route fare.'),
                       ...(_draft['adjustments'] as List)
                           .map((l) => _kilometreEditor(l as ClaimMap)),
                       if (_editable)
@@ -584,6 +642,10 @@ class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
                             subtitle: Text('${line['date']}\n${line['comment']}'),
                           )).toList(),
                         ),
+                      if (_byRoute && _routeDays.isNotEmpty) ...[
+                        RouteDaysList(days: _routeDays, lines: _rows(quote?['lines'])),
+                        const SizedBox(height: 12),
+                      ],
                       if (_editable)
                         FilledButton(
                             onPressed: !_dirty || _busy ? null : _save,
@@ -613,7 +675,7 @@ class _TravelClaimsScreenState extends ConsumerState<TravelClaimsScreen> {
                             contentPadding: EdgeInsets.zero,
                             title: Text('${l['date']} · ${l['componentName']}'),
                             subtitle: l['ratePerKm'] == null
-                                ? null
+                                ? (l['id'] == 'route:${l['date']}' ? const Text('Route fare') : null)
                                 : Text('INR ${l['ratePerKm']} / km'),
                             trailing: Text('INR ${l['amount']}'))),
                       ],

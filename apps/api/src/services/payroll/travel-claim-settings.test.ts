@@ -2,6 +2,8 @@ import {beforeEach,describe,it,expect,vi} from 'vitest';
 const mock=vi.hoisted(()=>({db:{$transaction:vi.fn(),$queryRaw:vi.fn(),tenant:{findUniqueOrThrow:vi.fn(),update:vi.fn()},user:{findFirst:vi.fn(),findMany:vi.fn()},auditLog:{create:vi.fn()}},permission:vi.fn()}));
 vi.mock('../../db.js',()=>({prisma:mock.db}));
 vi.mock('../../routes/rbac.js',()=>({permissionForUser:mock.permission}));
+const pay=vi.hoisted(()=>({builtin:vi.fn()}));
+vi.mock('../hr/payroll/expense-payroll.service.js',()=>({builtInPayActive:pay.builtin}));
 import {saveTravelClaimSettings,listTravelClaimApprovers} from './travel-claim-settings.js';
 const admin={tenantId:'t',sub:'admin',role:'admin' as const};
 const input={enabled:true,version:0,finalApproverId:'final',alternateId:null,additionalApproverId:'manager',additionalAlternateId:'alternate',reason:'Introduce senior review'};
@@ -44,4 +46,28 @@ it('selecting a manager enables assigned review for both workflows without grant
  const result=await saveTravelClaimSettings(admin,{...input,generalExpensesEnabled:true});
  expect(result.settings).toMatchObject({additionalApproverId:'manager',generalExpensesEnabled:true});
  expect(mock.db.tenant.update.mock.calls[0]![0].data.settings).toEqual({otherPolicy:true,travelClaims:result.settings});
+});
+
+describe('enabling route fares',()=>{
+ const connections=vi.fn();
+ beforeEach(()=>{connections.mockReset();(mock.db as any).hrmsPayrollConnection={findMany:connections};});
+ it('requires every active HRMS connection to understand route fares',async()=>{
+  for(const list of [[],[{configuration:{capabilities:['travel-claim-live-v1']}}],[{configuration:{capabilities:['travel-claim-route-fare-v1']}},{configuration:null}]]) {
+   connections.mockResolvedValue(list);
+   await expect(saveTravelClaimSettings(admin,{...input,routeFareEnabled:true})).rejects.toThrow('Update HRMS');
+  }
+  expect(mock.db.tenant.update).not.toHaveBeenCalled();
+  connections.mockResolvedValue([{configuration:{capabilities:['travel-claim-route-fare-v1']}}]);
+  expect((await saveTravelClaimSettings(admin,{...input,routeFareEnabled:true})).settings.routeFareEnabled).toBe(true);
+ });
+ it('needs no HRMS when the company runs the built-in payroll',async()=>{
+  pay.builtin.mockResolvedValue(true);connections.mockResolvedValue([]);
+  expect((await saveTravelClaimSettings(admin,{...input,routeFareEnabled:true})).settings.routeFareEnabled).toBe(true);
+  expect(connections).not.toHaveBeenCalled();
+ });
+ it('stays off by default and survives a save from an older screen',async()=>{
+  expect((await saveTravelClaimSettings(admin,input)).settings.routeFareEnabled).toBe(false);
+  mock.db.tenant.findUniqueOrThrow.mockResolvedValue({settings:{travelClaims:{enabled:true,routeFareEnabled:true,version:0,finalApproverId:'final'}}});
+  expect((await saveTravelClaimSettings(admin,input)).settings.routeFareEnabled).toBe(true);
+ });
 });

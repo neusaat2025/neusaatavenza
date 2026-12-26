@@ -5,8 +5,9 @@ import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {api} from '@/lib/apiClient';
 import {PageHeader} from '@/components/ui/PageHeader';
 import {Button} from '@/components/ui/Button';
+import {RouteFaresPanel} from '@/components/expenses/RouteFaresPanel';
 import {fetchAllowanceRates,upsertAllowanceRate} from '@/lib/api';
-type Settings={enabled:boolean;generalExpensesEnabled:boolean;version:number;additionalApproverId:string|null;additionalAlternateId:string|null;finalApproverId:string|null;alternateId:string|null};
+type Settings={enabled:boolean;generalExpensesEnabled:boolean;routeFareEnabled?:boolean;version:number;additionalApproverId:string|null;additionalAlternateId:string|null;finalApproverId:string|null;alternateId:string|null};
 export default function TravelClaimSettingsPage(){
  const qc=useQueryClient();
  const query=useQuery({queryKey:['travel-claims','settings'],queryFn:()=>api<{settings:Settings;serverEnabled:boolean}>('/travel-claims/settings'),retry:false});
@@ -19,6 +20,7 @@ export default function TravelClaimSettingsPage(){
  {settings&&<form onSubmit={e=>{e.preventDefault();setSaved(false);save.mutate();}} className="space-y-5 rounded-xl border p-5">
  <label className="flex items-center gap-3"><input type="checkbox" checked={settings.enabled} disabled={!query.data?.serverEnabled||save.isPending} onChange={e=>setSettings({...settings,enabled:e.target.checked})}/>Enable travel claims for this organization</label>
  <label className="flex items-center gap-3"><input type="checkbox" checked={settings.generalExpensesEnabled??false} disabled={save.isPending} onChange={e=>setSettings({...settings,generalExpensesEnabled:e.target.checked})}/>Apply this sequence to general expenses</label>
+ <label className="flex items-center gap-3"><input type="checkbox" checked={settings.routeFareEnabled??false} disabled={!query.data?.serverEnabled||save.isPending} onChange={e=>setSettings({...settings,routeFareEnabled:e.target.checked})}/>Let employees choose route fares instead of kilometres</label>
  <p className="text-sm">Selecting an active manager authorizes them to review claims assigned to them in this sequence. Existing pending expenses keep their current route.</p>
  {!query.data?.serverEnabled&&<p className="text-sm">Travel claims are not enabled on this server. You can prepare the approver assignments.</p>}
  <label className="block text-sm">Find a manager or approver<input value={search} onChange={e=>setSearch(e.target.value)} className="mt-1 w-full rounded-lg border bg-transparent p-2" placeholder="Search by name"/></label>
@@ -31,7 +33,7 @@ export default function TravelClaimSettingsPage(){
  <label className="block text-sm">Reason for this change<textarea required minLength={10} maxLength={1000} className="mt-1 w-full rounded-lg border bg-transparent p-2" value={reason} onChange={e=>setReason(e.target.value)}/></label>
  <p className="text-sm">One decision completes consecutive stages assigned to the same person. If another reviewer is between their stages, final approval is still required afterward. HRMS receives the claim only after all required stages. Changes apply to new submissions; existing submitted routes remain unchanged.</p>
  <Button type="submit" disabled={reason.trim().length<10||save.isPending}>Save approval settings</Button>
- </form>}<AllowanceRates/></div>;
+ </form>}{settings&&<RouteFaresPanel/>}<AllowanceRates/></div>;
 }
 
 /**

@@ -19,6 +19,19 @@ final travelClaimsAvailableProvider =
   }
 });
 
+/// Whether an employee may choose fixed Route fares. Unknown means no.
+final routeFaresEnabledProvider = FutureProvider.autoDispose<bool>((ref) async {
+  final user = ref.watch(authNotifierProvider).valueOrNull?.user;
+  if (user == null) return false;
+  try {
+    final result =
+        await ref.watch(apiClientProvider).get('/travel-claims/availability');
+    return result.data is Map && result.data['routeFareEnabled'] == true;
+  } on DioException {
+    return false;
+  }
+});
+
 String travelClaimError(Object error) {
   if (error is DioException) {
     final data = error.response?.data;

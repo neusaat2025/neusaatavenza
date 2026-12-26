@@ -193,6 +193,14 @@ describe("POST /org/territories/assign", () => {
 });
 
 describe("DELETE /org/:id", () => {
+  it("refuses a Route whose fares past claims depend on", async () => {
+    prismaMock.orgUnit.findFirst.mockResolvedValue({ id: "z1", _count: { children: 0, members: 0, territories: 0, routeFares: 2 } });
+    const res = await (await buildApp()).inject({ method: "DELETE", url: "/org/z1" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("route_has_fares");
+    expect(prismaMock.orgUnit.delete).not.toHaveBeenCalled();
+  });
+
   it("refuses to delete an area that still holds territories", async () => {
     // Previously allowed: the FK is ON DELETE SET NULL, so this silently
     // unmapped every territory under the area with no error and no audit of

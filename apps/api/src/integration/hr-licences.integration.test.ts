@@ -95,6 +95,7 @@ describe.skipIf(!url)("Licences and certifications (real database)", async () =>
       s[key] = (await prisma.tenant.create({ data: { name: key, slug: `lic-${key}-${stamp}`, planId } })).id;
     }
     today = await tenantToday(prisma, s.t);
+    await addPerson(s.t, "owner", "super_admin"); // only the owner may change the access matrix
     await addPerson(s.t, "admin", "admin");
     await addPerson(s.t, "mgr", "manager");
     for (const who of ["hrc", "viewer"]) await addPerson(s.t, who, "employee");
@@ -117,10 +118,10 @@ describe.skipIf(!url)("Licences and certifications (real database)", async () =>
     expect(await code(call("viewer", "POST", "/hr-licences", { userId: ids.ravi, licenceName: "Drug licence", expiryDate: dayFrom(100) }))).toBe("403 Forbidden");
 
     // Giving the manager role the module in the role settings is not enough: it is company-wide HR work.
-    await ok(call("admin", "PUT", "/rbac/matrix", { permissions: [{ module: "hr_licences", role: "manager", access: "full" }] }));
+    await ok(call("owner", "PUT", "/rbac/matrix", { permissions: [{ module: "hr_licences", role: "manager", access: "full" }] }));
     expect(await code(call("mgr", "GET", "/hr-licences"))).toBe("403 Forbidden");
     expect(await code(call("mgr", "POST", "/hr-licences", { userId: ids.ravi, licenceName: "Drug licence", expiryDate: dayFrom(100) }))).toBe("403 Forbidden");
-    await ok(call("admin", "PUT", "/rbac/matrix", { permissions: [{ module: "hr_licences", role: "manager", access: "none" }] }));
+    await ok(call("owner", "PUT", "/rbac/matrix", { permissions: [{ module: "hr_licences", role: "manager", access: "none" }] }));
   });
 
   it("works out each licence's state from its own warning days, by the company's date", async () => {

@@ -162,3 +162,24 @@ test('an administrator sets a dated fare for one Route',async({page,context,base
  await expect.poll(()=>saved).toEqual({routeId:'g',amount:'180.50',effectiveFrom:'2026-12-26',reason:'Agreed fare for the new route'});
  await page.screenshot({path:testInfo.outputPath('route-fares.png'),fullPage:true});
 });
+
+test('an administrator reaches expense settings while travel claims are still off',async({page,context,baseURL},testInfo)=>{
+ await mockClaims(page,context,baseURL!);
+ const admin={id:'admin',tenantId:'tenant',tenantName:'Example Company',name:'Admin User',email:'admin@example.test',role:'admin',permissions:[]};
+ await page.addInitScript(user=>localStorage.setItem('pr_auth',JSON.stringify({state:{user,accessToken:null},version:0})),admin);
+ await page.route('**/api/v1/auth/refresh',route=>route.fulfill({json:{accessToken:'synthetic',user:admin}}));
+ await page.route('**/api/v1/rbac/effective',route=>route.fulfill({json:{permissions:{dashboard:'read',expenses:'full',integrations:'full'},workspace:'standard'}}));
+ await page.route('**/api/v1/travel-claims/availability',route=>route.fulfill({json:{enabled:false,routeFareEnabled:false}}));
+ await page.route('**/api/v1/travel-claims/settings**',route=>route.fulfill({json:route.request().url().includes('approvers')?{users:[]}:{serverEnabled:true,settings:{enabled:false,generalExpensesEnabled:false,routeFareEnabled:false,version:0,finalApproverId:null,alternateId:null,additionalApproverId:null,additionalAlternateId:null}}}));
+ await page.goto('/expenses');
+ await expect(page.getByRole('link',{name:'Travel by payroll period'})).toHaveCount(0);
+ await expect(page.locator('main').getByRole('link',{name:'Expense settings'})).toBeVisible();
+ await page.screenshot({path:testInfo.outputPath('expenses-admin.png')});
+ await page.locator('main').getByRole('link',{name:'Expense settings'}).click();
+ await expect(page).toHaveURL(/\/settings\/expenses$/);
+ await expect(page.getByRole('heading',{name:'Expense approval settings'})).toBeVisible();
+ await page.keyboard.press('Control+k');
+ await page.getByPlaceholder(/search/i).last().fill('Expense approval settings');
+ await expect(page.getByText('No pages match')).toHaveCount(0);
+ await expect(page.getByRole('dialog').getByText('Expense settings')).toBeVisible();
+});

@@ -69,7 +69,7 @@ function rank(item: AccessibleItem, q: string): number {
   if (!lq) return 0;
   const label = item.label.toLowerCase();
   const short = item.short.toLowerCase();
-  const kw    = KW[item.module] ?? "";
+  const kw    = `${KW[item.module] ?? ""} ${item.keywords ?? ""}`;
   const grp   = item.sectionLabel.toLowerCase();
 
   if (label === lq || short === lq)  return 100;

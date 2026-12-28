@@ -122,3 +122,17 @@ describe("Integrations", () => {
     expect(planBlockFor("/settings/branding", new Set(["hrms_bridge"]))).toBeNull();
   });
 });
+
+// The page was reachable only from the Travel claims screen, which stays hidden
+// until travel claims are switched on: the very thing this page does.
+describe("Expense settings", () => {
+  const item = navSections.find((s) => s.id === "settings")!.items.find((i) => i.href === "/settings/expenses");
+  it("is in the Settings menu, for administrators only", () => {
+    expect(item?.label).toBe("Expense settings");
+    expect(item?.module).toBe("integrations");
+    expect(item?.allowedRoles).toEqual(["super_admin", "admin"]);
+  });
+  it("can be found by its page title and by route fares", () => {
+    for (const words of ["expense approval settings", "route fares", "travel claims"]) expect(item?.keywords, words).toContain(words);
+  });
+});

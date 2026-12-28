@@ -77,6 +77,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Module id used to check RBAC permissions */
   module: string;
+  /** Extra words the page search matches for this item. */
+  keywords?: string;
   /** Tenant master AI policy must also be enabled. */
   requiresAi?: boolean;
   /** Configuration routes that are intentionally restricted by product role. */
@@ -270,6 +272,8 @@ export const navSections: NavSection[] = [
       { label: "Branding",        short: "Brnd", href: "/settings/branding",     icon: Paintbrush, module: "integrations" },
       // External HRMS: an add-on Neusaat switches on per company (module hrms_bridge).
       { label: "Integrations",    short: "Intg", href: "/settings/integrations", icon: Settings, module: "hrms_bridge" },
+      // Same page as /expenses/travel/settings; its own address keeps "Expenses" from lighting up too.
+      { label: "Expense settings", short: "ExpS", href: "/settings/expenses", icon: Receipt, module: "integrations", allowedRoles: ["super_admin", "admin"], keywords: "expense approval settings approver travel claims route fares kilometres km" },
       { label: "Webhooks",        short: "Hook", href: "/settings/webhooks",     icon: Webhook, module: "integrations" },
       { label: "Security",        short: "Sec",  href: "/settings/security",     icon: ShieldCheck, module: "integrations" },
       // AI is not offered for now (2026-12-06).

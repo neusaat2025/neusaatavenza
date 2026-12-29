@@ -25,9 +25,11 @@ export async function requireRouteFareSubmission(db:Prisma.TransactionClient,cla
   if(!(connection?.configuration as any)?.capabilities?.includes(ROUTE_FARE_CAPABILITY))throw fail('Update HRMS and synchronize configuration before submitting route fares');
 }
 
+export const routeFareToday=(tenantId:string)=>tenantToday(prisma,tenantId);
+
 export async function listRouteFares(actor:AuthContext,headquarterId?:string) {
   await authorizeClaimAdministrator(actor);
-  const tenantId=actor.tenantId,today=await tenantToday(prisma,tenantId);
+  const tenantId=actor.tenantId,today=await routeFareToday(tenantId);
   const [units,rows]=await Promise.all([
     prisma.orgUnit.findMany({where:{tenantId,isActive:true,type:{in:['hq','zone']}},select:{id:true,name:true,type:true,parentId:true},orderBy:{name:'asc'}}),
     prisma.routeFare.findMany({where:{tenantId},orderBy:[{effectiveFrom:'desc'},{createdAt:'desc'}]}),

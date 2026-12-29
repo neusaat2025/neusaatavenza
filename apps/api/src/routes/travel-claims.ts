@@ -1,4 +1,4 @@
-import type {FastifyPluginAsync} from 'fastify';
+import type {FastifyPluginAsync,FastifyRequest} from 'fastify';
 import {z} from 'zod';
 import {prisma} from '../db.js';
 import {requireTravelClaims,employeeClaimPeriods,createTravelClaim,saveTravelClaim,employeeTravelClaim} from '../services/payroll/travel-claims.js';
@@ -6,10 +6,30 @@ import {claimVisibility,readTravelClaim,quoteEmployeeClaim,decideTravelClaim,sta
 import {requireTravelClaimOrganization,travelClaimAvailability} from '../services/payroll/travel-claims.js';
 import {getTravelClaimSettings,saveTravelClaimSettings,listTravelClaimApprovers} from '../services/payroll/travel-claim-settings.js';
 import {listRouteFares,saveRouteFare} from '../services/payroll/route-fares.js';
+import {ROUTE_FARE_FILE_LIMIT,checkRouteFareImport,commitRouteFareImport,routeFareTemplate} from '../services/payroll/route-fare-import.js';
 import {previewRouteDays} from '../services/payroll/travel-claim-quote.js';
 import {builtinRouteDays} from '../services/payroll/travel-claim-builtin.js';
 import {permissionForUser,accessAtLeast} from './rbac.js';
 import {claimReportFilter,claimReportWhere,exportTravelClaims} from '../services/payroll/travel-claim-report.js';
+/** One .xlsx plus its text fields. Read whole, so a check and a save see the same bytes. */
+async function routeFareUpload(req:FastifyRequest) {
+ const bad=(message:string)=>Object.assign(new Error(message),{statusCode:400});
+ if(!req.isMultipart())throw bad('Choose the Route fares Excel file to upload');
+ const fields:Record<string,string>={};let file:Buffer|undefined;
+ try {
+  for await(const part of req.parts({limits:{files:1,fields:3,parts:4,fileSize:ROUTE_FARE_FILE_LIMIT,fieldSize:4000}})) {
+   if(part.type==='file'){
+    if(part.fieldname!=='file'||!/\.xlsx$/i.test(part.filename))throw bad('Only the .xlsx template downloaded from Route fares is accepted');
+    file=await part.toBuffer();
+   }else fields[part.fieldname]=String(part.value);
+  }
+ } catch(error) {
+  if(String((error as {code?:string}).code).startsWith('FST_'))throw bad('Upload one .xlsx file, no larger than 5 MB');
+  throw error;
+ }
+ if(!file)throw bad('Choose the Route fares Excel file to upload');
+ return {file,fields};
+}
 export const travelClaimRoutes:FastifyPluginAsync=async app=>{
  app.get('/availability',{preHandler:app.authenticate},req=>travelClaimAvailability(req.user.tenantId));
  app.get('/settings',{preHandler:app.requirePermission('integrations','full')},req=>getTravelClaimSettings(req.user));
@@ -17,6 +37,18 @@ export const travelClaimRoutes:FastifyPluginAsync=async app=>{
  app.put('/settings',{preHandler:app.requirePermission('integrations','full')},req=>saveTravelClaimSettings(req.user,req.body));
  app.get('/route-fares',{preHandler:app.requirePermission('integrations','full')},req=>listRouteFares(req.user,z.object({headquarterId:z.string().min(1).max(100).optional()}).parse(req.query).headquarterId));
  app.post('/route-fares',{preHandler:app.requirePermission('integrations','full')},req=>saveRouteFare(req.user,req.body));
+ app.get('/route-fares/template',{preHandler:app.requirePermission('integrations','full')},async(req,reply)=>{
+  const file=await routeFareTemplate(req.user,z.object({headquarterId:z.string().min(1).max(100).optional()}).parse(req.query).headquarterId);
+  return reply.header('cache-control','no-store').header('content-disposition','attachment; filename="route-fares.xlsx"').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(file);
+ });
+ app.post('/route-fares/import/check',{preHandler:app.requirePermission('integrations','full')},async req=>{
+  const {file,fields}=await routeFareUpload(req);
+  return checkRouteFareImport(req.user,file,fields);
+ });
+ app.post('/route-fares/import',{preHandler:app.requirePermission('integrations','full')},async req=>{
+  const {file,fields}=await routeFareUpload(req);
+  return commitRouteFareImport(req.user,file,fields);
+ });
  app.get('/periods',{preHandler:app.requirePermission('expenses','read')},req=>employeeClaimPeriods(req.user));
  app.get('/team',{preHandler:app.authenticate},async req=>{
   await requireTravelClaimOrganization(req.user);

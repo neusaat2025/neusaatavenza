@@ -12,6 +12,7 @@ import Fastify from "fastify";
 import jwt from "@fastify/jwt";
 import cookie from "@fastify/cookie";
 import bcrypt from "bcryptjs";
+import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 
 const url = process.env.SAAS_INTEGRATION_DATABASE_URL;
@@ -40,6 +41,7 @@ describe.skipIf(!url)("Expenses in payroll (real database)", async () => {
   const { quoteEmployeeClaim, decideTravelClaim, startTravelClaimCorrection } = await import("../services/payroll/travel-claim-decisions.js");
   const { saveTravelClaimSettings } = await import("../services/payroll/travel-claim-settings.js");
   const { saveRouteFare, listRouteFares } = await import("../services/payroll/route-fares.js");
+  const { routeFareTemplate, checkRouteFareImport, commitRouteFareImport } = await import("../services/payroll/route-fare-import.js");
   const { builtinRouteDays } = await import("../services/payroll/travel-claim-builtin.js");
   const { randomUUID } = await import("node:crypto");
 
@@ -308,6 +310,31 @@ describe.skipIf(!url)("Expenses in payroll (real database)", async () => {
     await expect(fare(route.id, "10.00", emp)).rejects.toThrow("administrator");
     const theirs = await listRouteFares({ sub: ids.outsider!, tenantId: s.other, role: "admin" } as never);
     expect(JSON.stringify(theirs)).not.toContain(route.id);
+
+    // Excel upload: the real template, filled in, checked and saved.
+    const guindy = await unit(s.t, "Guindy", "zone", hq.id);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(await routeFareTemplate(admin, hq.id) as never);
+    const sheet = workbook.getWorksheet("Route fares")!;
+    sheet.eachRow((row) => { if (row.getCell(6).value === guindy.id) row.getCell(4).value = 180.5; });
+    sheet.addRow(["Chennai", "Elsewhere", null, 99, null, foreign.id]);
+    const file = Buffer.from(await workbook.xlsx.writeBuffer()), start = { effectiveFrom: day1 };
+    const checked = await checkRouteFareImport(admin, file, start);
+    expect(checked.changes).toMatchObject([{ route: "Guindy", before: null, amount: "180.50" }]);
+    expect(checked.problems).toHaveLength(1);
+    const commit = { ...start, reason: "Bulk fare update", previewHash: checked.previewHash };
+    await expect(commitRouteFareImport(emp, file, commit)).rejects.toThrow("administrator");
+    // Two clicks at once: one saves, the other is told to check again.
+    const both = await Promise.allSettled([commitRouteFareImport(admin, file, commit), commitRouteFareImport(admin, file, commit)]);
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await prisma.routeFare.count({ where: { orgUnitId: guindy.id } })).toBe(1);
+    expect(await prisma.routeFare.count({ where: { orgUnitId: foreign.id } })).toBe(0);
+    expect(await prisma.auditLog.count({ where: { tenantId: s.t, action: "route_fare.saved", entityId: guindy.id } })).toBe(1);
+    // A same-date upload replaces the fare and keeps the old one as void.
+    sheet.eachRow((row) => { if (row.getCell(6).value === guindy.id) row.getCell(4).value = 200; });
+    const second = Buffer.from(await workbook.xlsx.writeBuffer());
+    await commitRouteFareImport(admin, second, { ...commit, previewHash: (await checkRouteFareImport(admin, second, start)).previewHash });
+    expect((await prisma.routeFare.findMany({ where: { orgUnitId: guindy.id }, orderBy: { createdAt: "asc" } })).map((f) => [f.amount.toFixed(2), !!f.voidedAt])).toEqual([["180.50", true], ["200.00", false]]);
 
     const doctor = await prisma.doctor.create({ data: { tenantId: s.t, name: "Dr Area", orgUnitId: area.id } as never });
     await prisma.verifiedWorkday.create({ data: { tenantId: s.t, repId: ids.emp!, sessionId: `s-${day1}-${stamp}`, workDate: new Date(`${day1}T00:00:00Z`), revision: 2, evidenceHash: `h2-${day1}-${stamp}`, recordedMetres: 12_500, verifiedMetres: 12_500, actualMinutes: 480, attendanceStatus: "eligible",

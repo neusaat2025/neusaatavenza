@@ -183,3 +183,37 @@ test('an administrator reaches expense settings while travel claims are still of
  await expect(page.getByText('No pages match')).toHaveCount(0);
  await expect(page.getByRole('dialog').getByText('Expense settings')).toBeVisible();
 });
+
+test('an administrator checks an Excel file of fares, then saves only its valid rows',async({page,context,baseURL},testInfo)=>{
+ await mockClaims(page,context,baseURL!,true);
+ const sent:string[]=[];
+ await page.route('**/api/v1/travel-claims/settings**',route=>route.fulfill({json:route.request().url().includes('approvers')?{users:[]}:{serverEnabled:true,settings:{enabled:true,generalExpensesEnabled:false,routeFareEnabled:true,version:1,finalApproverId:null,alternateId:null,additionalApproverId:null,additionalAlternateId:null}}}));
+ await page.route('**/api/v1/travel-claims/route-fares**',route=>route.fulfill({json:{today:'2026-12-29',clientsWithoutRoute:null,headquarters:[{id:'hq',name:'Chennai',routes:2,routesWithoutFare:1}],routes:[]}}));
+ await page.route('**/api/v1/travel-claims/route-fares/template',route=>route.fulfill({body:'xlsx',contentType:'application/octet-stream'}));
+ await page.route('**/api/v1/travel-claims/route-fares/import/check',route=>route.fulfill({json:{previewHash:'a'.repeat(64),unchanged:3,
+  changes:[{row:2,routeId:'g',headquarter:'Chennai',route:'Guindy',before:null,amount:'180.00',effectiveFrom:'2027-01-01'}],
+  problems:[{row:9,route:'Brand New',message:'This is not an active Route in your organization. New Routes are not created here; add them in the Org Chart'}]}}));
+ await page.route('**/api/v1/travel-claims/route-fares/import',route=>{sent.push(route.request().postData()??'');
+  return sent.length===1?route.fulfill({status:409,json:{statusCode:409,error:'Conflict',message:'Check the file again'}}):route.fulfill({json:{saved:1,unchanged:3,skipped:1}});});
+ await page.goto('/expenses/travel/settings');
+ await page.getByText('Update many fares with Excel').click();
+ const download=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Download template for all Headquarters'}).click();
+ expect((await download).suggestedFilename()).toBe('route-fares.xlsx');
+ await expect(page.getByRole('button',{name:'Check file'})).toBeDisabled();
+ await page.getByLabel('Completed template (.xlsx)').setInputFiles({name:'route-fares.xlsx',mimeType:'application/octet-stream',buffer:Buffer.from('xlsx')});
+ await page.getByRole('button',{name:'Check file'}).click();
+ const result=page.getByRole('group',{name:'Upload check'});
+ await expect(result).toContainText('1 fare to save, 3 already the same, 1 row with a problem.');
+ await expect(result).toContainText('Row 9, Brand New');
+ await expect(page.getByRole('button',{name:'Save 1 fare'})).toBeDisabled();
+ await result.getByLabel('Reason for these fares').fill('Annual fare revision');
+ await page.screenshot({path:testInfo.outputPath('route-fare-upload.png'),fullPage:true});
+ await page.setViewportSize({width:390,height:844});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+ await page.getByRole('button',{name:'Save 1 fare'}).click();
+ await expect(page.getByText('Check the file again',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Save 1 fare'}).click();
+ await expect(page.getByText('1 fare saved. 1 row was left out.')).toBeVisible();
+ expect(sent[1]).toContain('Annual fare revision');expect(sent[1]).toContain('a'.repeat(64));
+});

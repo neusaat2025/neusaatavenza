@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {api} from '@/lib/apiClient';
 import {Button} from '@/components/ui/Button';
+import {RouteFareUpload} from './RouteFareUpload';
 type Dated={amount:string;effectiveFrom:string};
 type Route={id:string;name:string;current:Dated|null;upcoming:Dated[];history:(Dated&{id:string;reason:string;createdAt:string;createdBy:string;voidedAt:string|null})[]};
 type Fares={today:string;clientsWithoutRoute:number|null;headquarters:{id:string;name:string;routes:number;routesWithoutFare:number}[];routes:Route[]};
@@ -22,6 +23,7 @@ export function RouteFaresPanel() {
     <p className="text-sm">One fixed amount covers the whole day's travel on a Route, both ways, for every designation. When several Routes are visited in a day, only the highest fare is paid.</p>
     {(query.error||save.error)&&<p role="alert">{query.error?.message||save.error?.message}</p>}
     <label className="block text-sm">Headquarter<select className={field} value={hq} onChange={e=>{setHq(e.target.value);setRouteId('');setSaved('');}}><option value="">Select a Headquarter</option>{data?.headquarters.map(h=><option key={h.id} value={h.id}>{h.name} ({h.routes} {h.routes===1?'route':'routes'}{h.routesWithoutFare?`, ${h.routesWithoutFare} without a fare`:''})</option>)}</select></label>
+    {data&&<RouteFareUpload key={hq} today={data.today} headquarter={data.headquarters.find(h=>h.id===hq)??null}/>}
     {hq&&query.isPending&&<p>Loading routes…</p>}
     {hq&&data&&<>
       {!!data.clientsWithoutRoute&&<p className="rounded-lg border border-amber-400 p-3 text-sm">{data.clientsWithoutRoute} {data.clientsWithoutRoute===1?'client in this Headquarter has':'clients in this Headquarter have'} no Route. Days with only these clients are paid by kilometres.</p>}

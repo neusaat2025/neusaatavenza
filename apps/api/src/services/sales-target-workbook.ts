@@ -123,8 +123,8 @@ export async function createTargetWorkbook(snapshot: TargetTemplateSnapshot, sec
  * Reject macros/embedded objects, external links and oversized worksheet coordinates.
  * Do not trust ZIP size declarations: inflate with an actual output limit as well.
  */
-export function checkTargetArchive(buffer: Buffer): void {
-  const invalid = () => new TargetUploadError("Use an unmodified .xlsx template downloaded from Sales Targets. The file is invalid, unsupported or too large.");
+export function checkTargetArchive(buffer: Buffer, { maxRow = TARGET_TEMPLATE_MAX_ROWS + 5, columns = /^[A-E]$/, extraParts = /$^/, message = "Use an unmodified .xlsx template downloaded from Sales Targets. The file is invalid, unsupported or too large." }: { maxRow?: number; columns?: RegExp; extraParts?: RegExp; message?: string } = {}): void {
+  const invalid = () => new TargetUploadError(message);
   try {
     if (buffer.length < 22 || buffer.length > TARGET_UPLOAD_LIMIT || buffer.readUInt32LE(0) !== 0x04034b50) throw invalid();
     let end = buffer.length - 22;
@@ -148,7 +148,7 @@ export function checkTargetArchive(buffer: Buffer): void {
       offset += 46 + nameLength + buffer.readUInt16LE(offset + 30) + buffer.readUInt16LE(offset + 32);
       if (names.has(name) || name.includes("..") || name.includes("\\") || (flags & 1) || ![0, 8].includes(method)) throw invalid();
       names.add(name);
-      if (!name.endsWith("/") && !/\.(xml|rels)$/.test(name)) throw invalid();
+      if (!name.endsWith("/") && !/\.(xml|rels)$/.test(name) && !extraParts.test(name)) throw invalid();
       if (/externalLinks|embeddings|vba|activeX|connections/i.test(name)) throw invalid();
       if (expanded > 16 * 1024 * 1024 || total + expanded > 16 * 1024 * 1024) throw invalid();
       if (buffer.readUInt32LE(local) !== 0x04034b50 || buffer.readUInt16LE(local + 8) !== method) throw invalid();
@@ -164,7 +164,7 @@ export function checkTargetArchive(buffer: Buffer): void {
       if (/<!DOCTYPE|<!ENTITY|TargetMode\s*=\s*["']External["']/i.test(xml)) throw invalid();
       if (name.startsWith("xl/worksheets/") && name.endsWith(".xml")) {
         for (const match of xml.matchAll(/\br=["']([A-Z]*)(\d+)["']/g)) {
-          if (Number(match[2]) > TARGET_TEMPLATE_MAX_ROWS + 5 || (match[1] && !/^[A-E]$/.test(match[1]))) throw invalid();
+          if (Number(match[2]) > maxRow || (match[1] && !columns.test(match[1]))) throw invalid();
         }
       }
     }
